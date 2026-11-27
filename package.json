@@ -1,0 +1,39 @@
+{
+  "name": "all-desktop",
+  "productName": "ALL",
+  "version": "0.2.18",
+  "private": true,
+  "type": "module",
+  "main": "dist/desktop/main/index.mjs",
+  "packageManager": "pnpm@10.16.0",
+  "engines": { "node": ">=24.13.0" },
+  "scripts": {
+    "build": "tsc -p tsconfig.desktop.json && vite build",
+    "dev": "pnpm build && node scripts/dev.mjs",
+    "dev:fixture": "pnpm build && node scripts/dev.mjs --fixture",
+    "typecheck": "tsc -p tsconfig.desktop.json --noEmit && tsc -p tsconfig.renderer.json",
+    "test": "pnpm build && node scripts/package-win.mjs && node --test --test-concurrency=1 tests/m0.test.mjs tests/m1.test.mjs tests/m2.test.mjs tests/m3.test.mjs tests/m4.test.mjs tests/m5.test.mjs tests/flow-store.test.mjs tests/flow-ui.test.mjs tests/desktop-link.test.mjs tests/wt-live.test.mjs tests/grokbot-launch.test.mjs tests/dsh-launch.test.mjs tests/provider-ui.test.mjs tests/new-desktop-sources.test.mjs tests/dsh-extension.test.mjs tests/dsh-native.test.mjs tests/dsh-setup.test.mjs tests/default-permissions.test.mjs tests/hand-onboard.test.mjs tests/steward.test.mjs tests/steward-send-locate.test.mjs tests/steward-models.test.mjs tests/steward-model-ui.test.mjs tests/steward-model-store.test.mjs tests/steward-memory.test.mjs tests/steward-learning.test.mjs tests/steward-inquiry.test.mjs tests/steward-portrait.test.mjs tests/steward-portrait-ui.test.mjs tests/steward-layout-choices-ui.test.mjs tests/steward-choices.test.mjs tests/steward-card.test.mjs tests/steward-card-ui.test.mjs tests/steward-history.test.mjs tests/steward-history-large.test.mjs tests/steward-zstd-reader.test.mjs tests/steward-search.test.mjs tests/steward-project-sources.test.mjs tests/steward-discovery.test.mjs tests/steward-portfolio.test.mjs tests/steward-evidence.test.mjs tests/cloud-backup.test.mjs tests/huawei-drive.test.mjs tests/task-settlement.test.mjs tests/task-policy.test.mjs tests/settlement-collector.test.mjs tests/settlements-ui.test.mjs tests/settlement-inbox.test.mjs tests/settlement-bridge.test.mjs tests/settlement-connector.test.mjs tests/settlement-delivery-e2e.test.mjs",
+    "qa:all": "pnpm test",
+    "qa:cloud-backup": "tsc -p tsconfig.desktop.json && node --test tests/cloud-backup.test.mjs tests/huawei-drive.test.mjs",
+    "qa:m0": "pnpm build && node --test tests/m0.test.mjs",
+    "qa:m1": "tsc -p tsconfig.desktop.json && node --test tests/m1.test.mjs",
+    "qa:m2": "pnpm build && node --test tests/m2.test.mjs",
+    "qa:m3": "pnpm build && node --test tests/m3.test.mjs",
+    "package:win": "pnpm build && node scripts/package-win.mjs",
+    "install:win": "pwsh.exe -NoProfile -File scripts/install-win.ps1",
+    "release:win:local": "pnpm qa:all && pnpm install:win",
+    "qa:m4": "pnpm package:win && node --test tests/m4.test.mjs",
+    "qa:m5": "pnpm build && node --test tests/m5.test.mjs",
+    "inventory:fixture": "tsc -p tsconfig.desktop.json && node scripts/inventory-fixture.mjs"
+  },
+  "dependencies": { "react": "19.3.1", "react-dom": "19.3.1" },
+  "devDependencies": {
+    "@types/node": "24.13.2",
+    "@types/react": "19.3.0",
+    "@types/react-dom": "19.3.0",
+    "electron": "45.4.1",
+    "typescript": "5.9.3",
+    "vite": "8.3.8"
+  },
+  "pnpm": { "onlyBuiltDependencies": ["electron"] }
+}

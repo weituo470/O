@@ -1,0 +1,22 @@
+/node_modules/
+/dist/
+/release/
+/.local/
+*.sqlite
+*.sqlite-shm
+*.sqlite-wal
+
+# Local user settings, backup artifacts, developer credentials and runtime logs.
+.env
+.env.*
+!.env.example
+*.allbak
+*.db
+*.db-shm
+*.db-wal
+*.sqlite-journal
+*.key
+*.pem
+*.pfx
+*.p12
+*.log

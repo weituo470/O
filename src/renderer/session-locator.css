@@ -1,0 +1,11 @@
+.session-locator { margin:12px 0; padding:12px 14px; border:1px solid #cdd2db; border-radius:8px; background:#fff; color:#202737; min-width:0; }
+.session-locator h4 { margin:0 0 10px; font-size:17px; }
+.session-locator dl { margin:0; display:grid; gap:6px; }
+.session-locator dl > div { display:grid; grid-template-columns:max-content minmax(0,1fr); gap:12px; }
+.session-locator dt,.session-locator dd { margin:0; font-size:14px; line-height:1.6; }
+.session-locator dt { color:#575f70; }
+.session-locator dd,.session-locator code { overflow-wrap:anywhere; user-select:text; }
+.session-locator code { font:14px/1.5 Consolas,monospace; }
+.session-locator details { margin-top:10px; }
+.session-locator details summary { cursor:pointer; font-size:14px; }
+.session-locator pre { white-space:pre-wrap; overflow-wrap:anywhere; user-select:text; font:14px/1.6 Consolas,monospace; }

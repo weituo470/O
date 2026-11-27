@@ -1,0 +1,78 @@
+/* A single, locally authored profile sheet. Layout follows the dock, not the app window. */
+.person-card {
+  --pc-ink:#2c2938;--pc-sub:#625d6d;--pc-accent:#51418d;--pc-rule:#e2ddd9;
+  display:flex;flex:1;flex-direction:column;min-width:0;min-height:0;
+  container-type:inline-size;color:var(--pc-ink);background:#f5f3f1;
+}
+.person-card *, .person-card *::before, .person-card *::after {box-sizing:border-box;}
+.person-card button {min-height:44px;border:0;background:transparent;color:var(--pc-accent);
+  font:inherit;font-size:16px;line-height:1.4;padding:5px 9px;border-radius:6px;cursor:pointer;}
+.person-card button:not(:disabled):hover {background:#eeebf6;}
+.person-card button:disabled {cursor:default;opacity:.48;}
+.person-card button:focus-visible,.person-card :is(input,textarea):focus-visible {outline:2px solid var(--pc-accent);outline-offset:2px;}
+.person-card-toolbar {flex:0 0 auto;background:#faf9f7;border-bottom:1px solid var(--pc-rule);}
+.person-card-toolbar-inner {max-width:868px;display:flex;align-items:center;justify-content:space-between;gap:8px;width:100%;
+  margin:auto;padding:4px clamp(12px,4cqi,32px);}
+.person-card-title {margin:0;font-size:18px;font-weight:680;line-height:1.55;}
+.person-card .person-card-title:focus {outline:0;}
+.person-card-close {display:inline-flex;align-items:center;gap:6px;}
+.person-card-scroll {flex:1;min-height:0;min-width:0;overflow:auto;overscroll-behavior:contain;scrollbar-gutter:stable;
+  padding:clamp(10px,3cqi,28px) clamp(10px,4cqi,34px) 28px;}
+.person-card-paper {max-width:794px;margin:0 auto;overflow-wrap:anywhere;border:1px solid #ded9d2;border-radius:11px;
+  background:#fffefc;box-shadow:0 3px 9px #34303a09;}
+.person-card-identity {padding:clamp(15px,4cqi,31px) clamp(14px,4cqi,29px);
+  background:#f1eef6;border-radius:10px 10px 0 0;border-bottom:1px solid #ddd7e5;}
+.person-card-byline {display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:12px;}
+.person-card-mark {display:grid;place-items:center;flex:none;width:55px;height:61px;
+  border-radius:14px 14px 14px 3px;background:#504373;color:#fcf8ff;
+  font-family:"STSong","SimSun",serif;font-weight:600;font-size:30px;line-height:1;}
+.person-card-caption {display:block;color:#645c70;font-size:14px;line-height:1.5;}
+.person-card-byline h3 {font-size:clamp(22px,5cqi,32px);font-weight:680;line-height:1.35;overflow-wrap:anywhere;margin:1px 0 0;}
+.person-card-intro {margin:16px 0 0;font-size:18px;line-height:1.75;white-space:pre-wrap;}
+.person-card-empty-intro {margin:13px 0 0;font-size:14px;line-height:1.6;color:var(--pc-sub);}
+.person-card .person-card-edit-profile {border:1px solid #cfc8d8;background:#fffdfc;padding:5px 11px;}
+.person-card-body {padding:0 clamp(14px,4cqi,29px) 8px;}
+.person-card-record {display:flex;align-items:center;justify-content:space-between;gap:1px 8px;flex-wrap:wrap;
+  padding:5px 0;color:var(--pc-sub);font-size:14px;line-height:1.55;}
+.person-card .person-card-review {padding-inline:3px;}
+.person-card-dimension {border-top:1px solid var(--pc-rule);padding:11px 0 16px;}
+.person-card-dimension > header {display:flex;align-items:center;justify-content:space-between;gap:8px;}
+.person-card-dimension h3 {margin:0;font-size:18px;font-weight:680;line-height:1.55;}
+.person-card .person-card-add {padding-inline:6px;display:inline-flex;align-items:center;gap:2px;}
+.person-card-hint {margin:1px 0;font-size:16px;line-height:1.65;color:var(--pc-sub);}
+.person-card-fact {min-width:0;padding:0 0 3px;}
+.person-card-fact+.person-card-fact {margin-top:8px;}
+.person-card-fact > p {font-size:18px;line-height:1.7;margin:0;white-space:pre-wrap;}
+.person-card-provenance {display:flex;align-items:center;gap:4px 12px;flex-wrap:wrap;}
+.person-card-source {font-size:14px;line-height:1.5;color:var(--pc-sub);}
+.person-card .person-card-edit {text-decoration:underline;text-underline-offset:3px;padding-inline:3px;}
+.person-card .person-card-more {text-align:start;padding-inline:0;}
+.person-card form.steward-profile.person-card-identity-form,.person-card-fact-form {display:grid;gap:6px;
+  overflow:visible;max-height:none;min-width:0;padding:12px;background:#faf8fc;border:1px solid #d7d0e2;border-radius:8px;}
+.person-card form.steward-profile.person-card-identity-form {margin:14px clamp(14px,4cqi,29px) 4px;}
+.person-card-fact-form {margin-top:7px;}
+.person-card form label {color:var(--pc-ink);font:inherit;font-size:16px;line-height:1.6;}
+.person-card form :is(textarea,input:not([type=checkbox])) {margin:0;width:100%;min-width:0;height:auto;
+  min-height:44px;max-height:none;resize:vertical;border:1px solid #bfb8cc;border-radius:6px;
+  background:white;color:var(--pc-ink);padding:8px 10px;font:inherit;font-size:18px;line-height:1.6;}
+.person-card .person-card-sharing {display:flex;align-items:flex-start;gap:7px;padding:8px 2px 4px;}
+.person-card-sharing input {flex:none;accent-color:var(--pc-accent);margin:6px 2px 0 0;}
+.person-card-sharing small {display:block;color:var(--pc-sub);font-size:14px;line-height:1.55;}
+.person-card-editor-actions {display:flex;align-items:center;gap:5px 9px;flex-wrap:wrap;margin-top:3px;}
+.person-card .person-card-save,.person-card .person-card-save:not(:disabled):hover {background:var(--pc-accent);color:white;padding-inline:16px;}
+.person-card-error {width:100%;margin:0;color:#8b3046;font-size:16px;line-height:1.55;}
+.person-card-feedback,.person-card-confirm {flex:none;border-top:1px solid var(--pc-rule);padding:7px clamp(12px,4cqi,32px);
+  font-size:14px;line-height:1.55;background:#fffdfb;color:var(--pc-sub);}
+.person-card-confirm {display:flex;align-items:center;gap:3px 10px;flex-wrap:wrap;}
+@container (min-width:690px) {
+  /* A wide profile is one sheet with two reading columns, not five floating tiles. */
+  .person-card-body {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:28px;}
+  .person-card-record,.person-card-dimension:last-child {grid-column:1/-1;}
+  .person-card-dimension {min-width:0;scroll-margin-block:12px;}
+}
+@container (max-width:365px) {
+  .person-card-scroll {padding-inline:7px;scrollbar-gutter:auto;}
+  .person-card-byline {grid-template-columns:auto minmax(0,1fr);gap:5px 10px;}
+  .person-card .person-card-edit-profile {grid-column:2;justify-self:start;margin:0;min-height:44px;}
+  .person-card-record {display:block;}
+}
