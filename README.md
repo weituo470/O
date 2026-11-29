@@ -1,36 +1,44 @@
-# O
+# O — Local-first AI Session Manager
 
-**工具可以换，项目不用从头再来。**
+**Switch AI tools without starting your project over.**
 
-O（原名 ALL）是给同时使用多款 AI 工具的人做的本机会话工作台。昨天在 Grok Bot 定方案，今天在 Codex 改代码？O 把已授权的会话放回同一个项目，帮你找到上次做到哪、该回哪个工具继续。
+### [Open the product tour and interactive demo →](https://weituo470.github.io/O/)
 
-[在线产品介绍与演示](https://weituo470.github.io/O/) · [研发路线图](docs/ROADMAP.md) · [开发与验收状态](STATUS.md)
+English · [简体中文](README.zh-CN.md) · [Releases](https://github.com/weituo470/O/releases)
 
-![O 的工作主线河图：现实世界活动、软件开发、元认知三条主线共用一条时间轴](site-intro/assets/work-river.png)
+O (formerly ALL) is a local desktop workspace for people who use multiple AI tools. It brings sessions from sources you authorize into one project view, so you can see where you left off and return to the original tool.
 
-## 现在能做什么
+![A short web demo: switch the time range, select a Grok Bot or DSH session, and see where to pick up](docs/assets/session-resume-demo.gif)
 
-**跨工具续接。** 在主线浏览项目，在「手边」搜会话，或从首页的「可能想继续」直接回去。能打开原会话就打开；只支持定位的工具会明确标出。[来源与支持范围](docs/qa/PROVIDERS-022.md)
+The loop uses sample data from the browser demo. It doesn't open a real session.
 
-![「可能想继续」推荐 Codex、DeepSeek Harness 和反重力中的会话](site-intro/assets/resume-sessions.png)
+## What you can do
 
-**随时问总管。** 找项目进展、看交接简报、核对依据；缺关键信息时，能向你补问。总管可配置 DeepSeek、Claude 或自定义 OpenAI 兼容接口，不强制登录 ChatGPT。[模型配置与验收](docs/qa/STEWARD-MULTI-API.md)
+- **Quick search (手边)** is where you find a past chat and pick up where you left off. You can also browse the project river or use suggested sessions. O distinguishes opening the original chat from locating it. [Supported sources](docs/qa/PROVIDERS-022.md)
+- **The Steward (总管)** is the assistant you ask about project progress and handoff notes. Bring your own DeepSeek, Claude, or OpenAI-compatible API. ChatGPT sign-in and Codex installation are not required to configure an API. [Model setup and test status](docs/qa/STEWARD-MULTI-API.md)
+- **Keep a delivery record.** Task cards track outcomes, time, and scores. Agent self-scores and human ratings stay separate; a score does not mark the work accepted. [Rating collection and limits](docs/qa/AUTO-TASK-RATINGS.md)
 
-<img src="site-intro/assets/steward-chat.png" alt="O 的总管对话：根据缺失信息主动补问，并给出可选回答" width="450">
+## What stays local?
 
-**留住交付记录。** 用任务卡保存成果、耗时和评分；自评与人工评分分开，分数不等于验收。[评分采集范围与验证](docs/qa/AUTO-TASK-RATINGS.md)
+![Data flow: the authorized session index, project records, and local memory stay on your device. When you send a message, its text and attachments go to the selected API; project and chat context are opt-in.](docs/assets/data-flow.en.svg)
 
-截图来自桌面开发版，使用演示数据。O 默认不扫描真实会话；由你选择要接入的本机来源。
+Searching the session index doesn't call a model. The API flow above applies to a connection you configure. The optional local Codex route is separate. [Request scope and key storage](docs/qa/STEWARD-MULTI-API.md)
 
-## 本地试跑
+## Try it from source
 
-当前以 **Windows 开发版**为基线；Windows／macOS 好友试用包尚未发布。无需登录或接入会话，即可在隔离的示例工作区体验。
+**Windows is the current public development baseline.** The public preview is source-only; Windows and macOS installers are not available from Releases yet. The sample workspace needs no account, API key, or real sessions.
 
-需要 Node.js 24.13+ 和 pnpm 10.16.0。在仓库根目录运行：
+With pnpm 10.16.0 and either **Node.js 22.22+ in the 22.x line** or **24.13+**, run from the repository root:
 
 ```powershell
 pnpm install --frozen-lockfile
 pnpm dev:fixture
 ```
 
-用 `pnpm dev` 启动普通开发工作区。更多命令见[开发入口](START-HERE.md)。
+[Developer guide](START-HERE.md) · [Roadmap](docs/ROADMAP.md) · [Development and test status](STATUS.md)
+
+Node 20 is not supported: the desktop source and tests use built-in SQLite and Zstandard APIs.
+
+## License
+
+O's original code and documentation are available under the [MIT License](LICENSE). See [third-party notices](THIRD_PARTY_NOTICES.md) for separately licensed materials and vendor marks.

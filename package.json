@@ -6,7 +6,7 @@
   "type": "module",
   "main": "dist/desktop/main/index.mjs",
   "packageManager": "pnpm@10.16.0",
-  "engines": { "node": ">=24.13.0" },
+  "engines": { "node": "^22.22.0 || >=24.13.0" },
   "scripts": {
     "build": "tsc -p tsconfig.desktop.json && vite build",
     "dev": "pnpm build && node scripts/dev.mjs",
