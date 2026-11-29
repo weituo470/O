@@ -15,7 +15,8 @@ async function probe() {
   // The tray deliberately navigates to Hand asynchronously; issuing that
   // command while testing the Items editor can dismiss the form mid-save.
   // M0/A15 cover the tray. Here show the existing test window, without routing.
-  win.showInactive();
+  if(process.env.ALL_QA_SCREENSHOT==='1')win.showInactive();
+  else win.webContents.setBackgroundThrottling(false);
   const run = (js) => win.webContents.executeJavaScript(js);
   const result = await run(`(async () => {
     const delay = (ms = 35) => new Promise(resolve => setTimeout(resolve, ms));
@@ -44,6 +45,8 @@ async function probe() {
       } else {
         await setValue('item-intent', '合成意图：先公开演示，再长期维护。');
         await setValue('item-progress', '合成进展：已确认演示路线。');
+        await setValue('item-next', '先核对试用清单');
+        await setValue('item-blocker', '待确认试用日期');
       }
       await click('保存事项');
       await wait(() => document.querySelector('#items-heading')?.textContent === name, name);
@@ -51,6 +54,13 @@ async function probe() {
     (await wait(()=>document.querySelector('.more-nav summary'),'更多')).click();
     await click('事项');
     await create('合成开发事项', false);
+    await wait(()=>document.querySelector('.details')?.textContent.includes('待确认试用日期'),'saved local blocker');
+    await click('编辑事项');
+    await wait(()=>document.getElementById('item-next')?.value==='先核对试用清单','restored plan');
+    await setValue('item-next','准备试用说明');
+    await setValue('item-blocker','');
+    await click('保存事项');
+    await wait(()=>{const d=document.querySelector('.details')?.textContent;return d?.includes('准备试用说明')&&!d.includes('待确认试用日期')},'corrected fields');
     await click('返回事项');
     await create('合成现实活动', true);
     await click('返回事项');

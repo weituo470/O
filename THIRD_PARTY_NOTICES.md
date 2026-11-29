@@ -26,3 +26,12 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+## Application marks in the session canvas
+
+ALL's managed Windows installer can generate a **machine-local** cache of the
+installed OpenAI Codex, DeepSeek Harness, Grok Bot, Google Antigravity and
+Anthropic Claude application icons. Vendor artwork is not distributed in this
+source tree or portable package. Each mark belongs to its respective owner;
+display identifies a session's source, not endorsement. See
+[provider icon provenance and fallbacks](docs/PROVIDER-MARKS.md).

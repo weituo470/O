@@ -29,12 +29,15 @@ test('off by default; real file -> scoped task + pending human rating, restart a
   const f=fixture(t);assert.equal(existsSync(f.base),false);assert.ok(f.inbox.status().every(x=>!x.enabled));assert.throws(()=>f.enable('../elsewhere'));
   const a=f.enable(),b=f.enable('claude'),id=randomUUID()+'.json';
   put(a,envelope(card().replaceAll('\n','\r\n')+'\r\n'),id);
-  put(b,envelope(),id);
+  put(b,envelope(card().replace('待你评分','默认同自评分')),id);
   f.restart();await f.inbox.drain();
   const rows=f.store.list();assert.equal(rows.length,2);assert.deepEqual(new Set(rows.map(r=>r.provider)),new Set(['grokbot','claude']));
   const g=rows.find(r=>r.provider==='grokbot');assert.equal(g.profile,'agent-inbox:v1');assert.equal(g.humanScore,null);assert.equal(f.state().received,1);
   f.store.rate(g.id,63,'rework',1);put(a,envelope(),id);put(a,envelope());await f.inbox.drain();assert.equal(f.state().received,1);
-  assert.equal(f.store.get(g.id).humanScore,63);put(a,envelope(card(1)));await f.inbox.drain();assert.equal(f.store.count(),2);
+  assert.equal(f.store.get(g.id).humanScore,63);
+  put(a,envelope(card().replace('待你评分','默认同自评分')));await f.inbox.drain();
+  assert.equal(f.state().rejected,0);assert.equal(f.state().received,1);assert.equal(f.store.get(g.id).humanScore,63);
+  put(a,envelope(card(1)));await f.inbox.drain();assert.equal(f.store.count(),2);
   assert.equal(f.state().received,2);assert.equal(f.store.get(g.id).humanScore,null);assert.equal(f.store.history(g.id)[1].humanScore,63);
   f.restart();await f.inbox.drain();assert.equal(f.state().received,2);assert.equal(f.state().rejected,0);
 });

@@ -1,0 +1,48 @@
+import assert from 'node:assert/strict';
+import {dirname,join} from 'node:path';
+import test from 'node:test';
+import {openWorkspace} from '../dist/desktop/main/db/workspace.mjs';
+import {RefreshLoop} from '../dist/desktop/main/index/refresh.mjs';
+import {TrayRefresh} from '../dist/desktop/main/index/tray-refresh.mjs';
+import {SourceRegistry} from '../dist/desktop/main/sources/permissions.mjs';
+import {IndexReader} from '../dist/desktop/main/index/store.mjs';
+import {createFixture} from './fixtures/m1.mjs';
+
+test('tray index: default foreground-only, persisted opt-in, real scanner dedupes, honors revocation and quit',async t=>{
+  t.mock.timers.enable({apis:['setInterval']});
+  const {configs}=createFixture(),root=configs.find(c=>c.provider==='dsh').root;
+  const path=join(dirname(root),'tray-refresh.sqlite');
+  const db=openWorkspace(path);const reg=new SourceRegistry(db),pref=new TrayRefresh(db),reader=new IndexReader(db);
+  const loop=new RefreshLoop(path,reg.enabled());
+  t.after(()=>{loop.stop();db.close();});
+  let visible=false;
+  const read=()=>reader.status();
+  const set=enabled=>pref.set({op:'set-tray-refresh',enabled});
+  const tick=()=>t.mock.timers.tick(60_000);
+  const configure=data=>reg.execute(data,loop,async()=>root);
+  assert.equal(pref.enabled(),false);
+  assert.throws(()=>pref.set({op:'set-tray-refresh',enabled:'true'}));
+  assert.throws(()=>pref.set({op:'set-tray-refresh',enabled:true,root}));
+  loop.activate(()=>pref.mayTick(visible));
+  set(true);tick();
+  assert.equal(loop.busy,false);assert.deepEqual(reg.enabled(),[]);
+  assert.equal(read().lastRefresh,null,'enabling does not authorize or scan a source');
+  set(false);
+  const draft=(await configure({op:'pick',provider:'dsh'})).draft;
+  await configure({op:'enable',provider:'dsh',token:draft.token});assert.equal(await loop.refresh(),true);
+  const baseline=read().lastRefresh;assert.equal(read().sessions,2);
+  tick();assert.equal(loop.busy,false);assert.equal(read().lastRefresh,baseline);
+  visible=true;tick();assert.equal(loop.busy,true);await loop.refresh();
+  assert.ok(read().lastRefresh>baseline,'foreground cadence preserved');
+  visible=false;set(true);
+  const other=openWorkspace(path);
+  try{assert.equal(new TrayRefresh(other).enabled(),true,'stored across reopen');}finally{other.close();}
+  tick();assert.equal(loop.busy,true);
+  const inflight=loop.refresh();tick();assert.equal(loop.refresh(),inflight,'overlapping requests share a single worker');
+  assert.equal(await inflight,true);const last=read().lastRefresh;
+  assert.deepEqual(read().details.map(d=>d.provider),['dsh']);
+  set(false);tick();assert.equal(loop.busy,false);assert.equal(read().lastRefresh,last);
+  set(true);await configure({op:'disable',provider:'dsh'});tick();
+  assert.equal(loop.busy,false);assert.deepEqual(read().details,[]);
+  loop.stop();visible=true;tick();assert.equal(loop.busy,false);
+});

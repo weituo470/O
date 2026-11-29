@@ -43,7 +43,10 @@
 .steward-meta {display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:4px;font-size:14px;color:var(--sub);}
 .steward-meta button {border:0;background:transparent;color:var(--violet);min-height:44px;font-size:14px;padding:7px 2px 7px 9px;}
 .steward-meta button[aria-pressed=true] {color:#225f46;}
-.steward-options {display:flex;align-items:center;gap:7px;}
+.steward-options {display:flex;align-items:center;flex-wrap:wrap;gap:2px 7px;}
+.steward-report-choices{display:flex;align-items:center;flex-wrap:wrap;gap:4px 12px;border-top:1px solid var(--line,#ddd);padding-top:4px}
+.steward-report-choices button{min-height:44px;color:var(--violet);background:transparent;border:0;padding:4px}
+.steward-report-choices small{font-size:14px;color:var(--sub)}
 .steward-options button {padding-inline:4px;white-space:nowrap;}
 .steward-options button[aria-expanded=true] {text-decoration:underline;text-underline-offset:4px;}
 .steward-profile {min-height:0;flex:0 1 auto;max-height:55%;overflow:auto;display:grid;gap:5px;background:#fff;

@@ -150,7 +150,7 @@ export function HandPage({ openItem, focusKey, status, onConnected }: {
       <p role="status" className="results-note">{note || (shortcut?.conflict
         ? `${shortcut.preferred} 未能注册。可从托盘打开${shortcut.active ? '，或继续使用 ' + shortcut.active : ''}。`
         : shortcut?.active ? `${shortcut.active} 打开手边 · Esc 收起` : '可从 Windows 托盘打开手边。')}</p>
-      <button className="quiet" onClick={() => void bridge.hand({ op: 'quit' })}>退出 ALL</button>
+      <button className="quiet" onClick={() => void bridge.hand({ op: 'quit' })}>退出 O</button>
     </div>
   </section>;
 }
@@ -171,7 +171,7 @@ export function ReviewPage({ lastRefresh }: { lastRefresh: number | null }) {
     setBusy(true);
     try {
       setItems(await bridge.review({ op, kind: review.kind, id: review.id, version: review.version }));
-      setNotice(op === 'approve' ? '已从 ALL 移除，原工具不受影响。' : '已保留，不会自动重提这条候选。');
+      setNotice(op === 'approve' ? '已从 O 移除，原工具不受影响。' : '已保留，不会自动重提这条候选。');
     } catch {
       setNotice('影响范围可能已变化。请查看更新后的预览，再决定。');
       try { setItems(await bridge.review({ op: 'list' })); } catch { /* keep notice */ }
@@ -179,7 +179,7 @@ export function ReviewPage({ lastRefresh }: { lastRefresh: number | null }) {
   }
   return <section className="forget-page" aria-labelledby="forget-heading">
     <h1 id="forget-heading">遗忘审批</h1>
-    <p>只有你批准，才会移除 ALL 自己保管的记录。不会删除原工具里的会话。</p>
+    <p>只有你批准，才会移除 O 自己保管的记录。不会删除原工具里的会话。</p>
     {notice && <p className="feedback" role="status">{notice}</p>}
     {!items.length && <p className="results-note">没有待审批事项。</p>}
     {items.map((item) => <article className="item-block" key={item.id}>
@@ -187,7 +187,7 @@ export function ReviewPage({ lastRefresh }: { lastRefresh: number | null }) {
       <p>{item.reason}</p>
       <p className="results-note">{item.kind === 'note'
         ? '会删除笔记和它的搜索记录，不碰事项意图或已确认进展。'
-        : '会删除 ALL 中的入口、相应绑定和搜索记录，防止重扫复现。'}</p>
+        : '会删除 O 中的入口、相应绑定和搜索记录，防止重扫复现。'}</p>
       {!!item.affected.length && <ul className="review-impact">
         {item.affected.map((a) => <li key={a.itemId}>{a.name}{a.takeover ? ' — 当前接手将置空' : ''}</li>)}
       </ul>}

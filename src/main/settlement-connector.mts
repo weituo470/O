@@ -13,7 +13,7 @@ const bridge=fileURLToPath(new URL('../../../integrations/settlement-bridge/serv
 export function connectorConfig(inbox:string) {
   if(!inbox||!isAbsolute(inbox))throw Error('请先开启该收件箱。');
   return {mcpServers:{[key]:{command:process.execPath,args:[bridge,'--inbox',inbox],
-    ...(/^(?:electron|all)(?:\.exe)?$/i.test(basename(process.execPath))?{env:{ELECTRON_RUN_AS_NODE:'1'}}:{})}}};
+    ...(/^(?:electron|all|o)(?:\.exe)?$/i.test(basename(process.execPath))?{env:{ELECTRON_RUN_AS_NODE:'1'}}:{})}}};
 }
 export function deliveryRule(provider:string,inbox:string){
   const cfg=connectorConfig(inbox).mcpServers[key];

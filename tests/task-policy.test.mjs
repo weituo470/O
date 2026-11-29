@@ -3,12 +3,43 @@ import assert from 'node:assert/strict';
 import {mkdtempSync,mkdirSync,writeFileSync,readFileSync,existsSync,readdirSync,rmSync,symlinkSync,linkSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join,dirname} from 'node:path';
-import {listTaskPolicies,setTaskPolicy} from '../dist/desktop/main/task-policy.mjs';
+import {createHash} from 'node:crypto';
+import {listTaskPolicies,setTaskPolicy,upgradeManagedTaskPolicy} from '../dist/desktop/main/task-policy.mjs';
 import {SETTLEMENT_RULE} from '../dist/desktop/main/task-settlement.mjs';
+import {SettlementService} from '../dist/desktop/main/settlement-service.mjs';
+import {openWorkspace} from '../dist/desktop/main/db/workspace.mjs';
 
 function home(t){const path=mkdtempSync(join(tmpdir(),'all-policy-test-'));t.after(()=>rmSync(path,{recursive:true,force:true}));return path;}
 const put=(f,b)=>{mkdirSync(dirname(f),{recursive:true});writeFileSync(f,b);};
 const target=(h,id)=>listTaskPolicies(h).find(s=>s.id===id);
+test('upgrade only intact, previously managed rules on explicit command; keep originals, backups and consent boundaries',async t=>{
+  const h=home(t),cx=join(h,'.codex','AGENTS.md'),dsh=join(h,'.dsh','AGENTS.md'),plain=join(h,'.cline','rules','all-task-settlement.md');
+  const prev='ALL legacy fixture\n5. 人类评分：待你评分',stamp=createHash('sha256').update('file|1|'+prev).digest('hex');
+  const prefix='\uFEFFowner context\r\n',suffix='owner after\r\n';
+  const old=prefix+'\r\n<!-- ALL:TASK-SETTLEMENT:BEGIN v1 file 1 '+stamp+' -->\r\n'+prev.replaceAll('\n','\r\n')+'\r\n<!-- ALL:TASK-SETTLEMENT:END -->\r\n'+suffix;
+  put(cx,old);put(dsh,old.replace('ALL legacy fixture','edited'));mkdirSync(join(h,'.cline'));mkdirSync(join(h,'.claude'));
+  const w=openWorkspace(join(h,'workspace.sqlite')),service=new SettlementService(w,join(h,'scores.sqlite'),()=>[],h,true,()=>{});
+  try {
+    const before=await service.execute({op:'status'});
+    assert.deepEqual(before.policies.filter(x=>x.updateAvailable).map(x=>x.id),['codex']);
+    assert.equal(readFileSync(cx,'utf8'),old);assert.equal(target(h,'dsh').status,'blocked');
+    assert.equal(upgradeManagedTaskPolicy('cline',h).status,'available');
+    assert.equal(upgradeManagedTaskPolicy('grokbot',h).status,'manual');
+    const after=await service.execute({op:'upgrade-policies'});
+    assert.match(after.notice,/已更新 1 项/);
+    assert.deepEqual(after.policies.filter(x=>x.status==='installed').map(x=>x.id),['codex']);
+    assert.equal(after.policies.some(x=>x.updateAvailable),false);
+    assert.ok(after.inboxes.every(x=>!x.enabled));assert.ok(after.sources.every(x=>!x.enabled));
+    const next=readFileSync(cx,'utf8');assert.ok(next.startsWith(prefix));assert.ok(next.endsWith(suffix));
+    assert.match(next,/5\. 人类评分：默认同自评分/);assert.equal(next.includes('待你评分'),false);
+    const backups=join(h,'.codex','.all-task-settlement-backups'),[file]=readdirSync(backups);
+    assert.equal(readFileSync(join(backups,file),'utf8'),old);
+    assert.match((await service.execute({op:'upgrade-policies'})).notice,/已更新 0 项/);
+    assert.equal(readdirSync(backups).length,1);assert.equal(existsSync(plain),false);
+    assert.equal(readFileSync(dsh,'utf8'),old.replace('ALL legacy fixture','edited'));
+    assert.deepEqual(readdirSync(join(h,'.claude')),[]);
+  }finally{service.close();w.close();}
+});
 test('listing is read-only, fixed scope; account and per-bot instructions never pretend to be managed',t=>{
   const h=home(t); const rows=listTaskPolicies(h);
   assert.deepEqual(rows.map(r=>r.id),['codex','dsh','antigravity','claude-code','opencode','hermes','cline','cursor','openclaw','trae-cn','claude','grokbot']);

@@ -7,7 +7,7 @@ import { SETTLEMENT_RULE } from './task-settlement.mjs';
 // Paths come from this main-process allowlist, never from the renderer or a chat.
 export type TaskPolicyRow = {
   id:string; name:string; status:'available'|'installed'|'manual'|'blocked'|'absent';
-  path:string|null; note:string; docs:string;
+  path:string|null; note:string; docs:string; updateAvailable?:boolean;
 };
 type Spec={id:string;name:string;base?:string;env?:string;file?:string;dedicated?:boolean;front?:string;detect?:string;docs:string;note:string};
 const specs:Spec[]=[
@@ -120,7 +120,7 @@ function row(s:Spec,home?:string):TaskPolicyRow{
     const loc=location(s,home); path=loc.file;
     if(!loc.present)return {...common,path,status:'absent',note:'未发现本机工具配置目录；ALL 不创建虚假的安装记录。'};
     const b=inspect(s,snapshot(path));
-    return {...common,path,status:b?.current?'installed':'available',note:(b&&!b.current?'已有旧版受管规则，可安全更新。':'')+s.note};
+    return {...common,path,status:b?.current?'installed':'available',...(b&&!b.current?{updateAvailable:true}:{}),note:(b&&!b.current?'已有旧版受管规则，可安全更新。':'')+s.note};
   }catch(e){return {...common,path,status:'blocked',note:safeError(e)};}
 }
 function safeError(e:unknown){return (e as NodeJS.ErrnoException)?.code?'本机文件无法安全读写（'+(e as NodeJS.ErrnoException).code+'）；未确认配置，请刷新。':e instanceof Error?e.message:'无法确认规则文件。';}
@@ -132,18 +132,30 @@ function create(path:string,body:Buffer,mode:number){
 }
 /** Explicit user action only. Listing a source never writes. Backups are not .md rules. */
 export function setTaskPolicy(id:string,enabled:boolean,home?:string):TaskPolicyRow{
+  return changeTaskPolicy(id,enabled,false,home);
+}
+/** Update an existing, intact managed block only. Never re-enroll an agent,
+ * even if its rule is removed between the initial status check and lock. */
+export function upgradeManagedTaskPolicy(id:string,home?:string):TaskPolicyRow{
+  const spec=specs.find(s=>s.id===id);
+  if(!spec)throw Error('规则目标无效。');
+  const before=row(spec,home);
+  if(!before.updateAvailable)return before;
+  return changeTaskPolicy(id,true,true,home);
+}
+function changeTaskPolicy(id:string,enabled:boolean,managedOnly:boolean,home?:string):TaskPolicyRow{
   const s=specs.find(s=>s.id===id);if(!s||typeof enabled!=='boolean')throw Error('规则目标或操作无效。');
   if(!s.base)throw Error('此工具仅支持原生手工设置；ALL 不会写入账户或缓存。');
   try{
     const loc=location(s,home);if(!loc.present)fail('尚未发现工具配置目录。');
     const {file}=loc,dir=dirname(file);
-    if(!enabled&&!safeDirs(dir))return row(s,home);
-    safeDirs(dir,true);
+    if(!safeDirs(dir,enabled&&!managedOnly))return row(s,home);
     const lockFile=file+'.all-settlement.lock';
     let lock:number;
     try{lock=openSync(lockFile,'wx',0o600);}catch(e){if((e as NodeJS.ErrnoException).code==='EEXIST')fail('另一操作正在修改规则或留下锁；请稍后刷新，不强行覆盖。');throw e;}
     try {
       const before=snapshot(file),managed=inspect(s,before),original=before?.buf.toString('utf8')??'';
+      if(managedOnly&&!managed)return row(s,home);
       if((enabled&&managed?.current)||(!enabled&&!managed))return row(s,home);
       const prefix=managed?original.slice(0,managed.start):original,suffix=managed?original.slice(managed.stop):'';
       const origin=managed?.origin??(before?'file':'new');

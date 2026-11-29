@@ -45,9 +45,10 @@ async function childMain(){
         await new Promise(r=>setTimeout(r,50));
       }while(Date.now()<deadline);
       assert.equal(state.total,2,'background must drain even with zero transcript collectors enabled');
-      assert.equal(service.pendingRatings(),2);
+      assert.equal(service.pendingRatings(),0);assert.equal(state.scoring.defaultedCount,2);assert.equal(state.scoring.humanCount,0);
       const c=state.cards.find(x=>x.provider==='claude');
       assert.ok(c);assert.equal(c.humanScore,null);assert.equal(c.profile,'agent-inbox:v1');assert.equal(c.selfScore,87);
+      assert.equal(c.effectiveScore,87);assert.equal(c.scoreSource,'self-default');
       const s=await service.execute({op:'rate',id:c.id,score:91,status:'accepted',revision:c.revision});
       result={cards:s.cards,pending:service.pendingRatings(),connections:s.inboxes.filter(x=>x.enabled)};
     }else if(mode==='replay'){
@@ -61,7 +62,7 @@ async function childMain(){
 if(process.argv[2]==='--settlement-e2e-child'){
   await childMain();
 }else{
-  test('packaged ALL.exe: Claude Desktop MCP + Grok local command queue offline, auto-collect after restart, preserve human score on retry, revoke without cloud', {timeout:60000}, t=>{
+  test('packaged O.exe: Claude Desktop MCP + Grok local command queue offline, auto-collect after restart, preserve human score on retry, revoke without cloud', {timeout:60000}, t=>{
     const release=JSON.parse(fs.readFileSync(path.join(repo,'release','LATEST.json'),'utf8'));
     const exe=release.exe,app=path.join(path.dirname(exe),'resources','app');
     const bridge=path.join(app,'integrations','settlement-bridge','server.cjs');
@@ -109,7 +110,7 @@ if(process.argv[2]==='--settlement-e2e-child'){
     // App is shut down: both filings must survive on disk, not claim to be accepted.
     assert.equal(fromClaude().status,'queued');const g=fromGrok();assert.equal(g.status,0,g.stderr);assert.equal(JSON.parse(g.stdout).status,'queued');
     let s=phase('background');
-    assert.deepEqual(s.cards.map(c=>c.provider).sort(),['claude','grokbot']);assert.equal(s.pending,1);
+    assert.deepEqual(s.cards.map(c=>c.provider).sort(),['claude','grokbot']);assert.equal(s.pending,0);
     assert.ok(s.cards.every(c=>c.nativeId==='chat-shared'&&c.taskKey==='same-task'));assert.ok(s.connections.every(x=>x.received===1));
     const cid=s.cards.find(c=>c.provider==='claude').id;
     // Send exact retries while ALL is closed; new event ids must NOT create
@@ -117,7 +118,7 @@ if(process.argv[2]==='--settlement-e2e-child'){
     assert.equal(fromClaude().status,'queued');assert.equal(fromGrok().status,0);
     s=phase('replay');assert.equal(s.cards.length,2);assert.equal(s.cards.find(c=>c.id===cid).humanScore,91);
     assert.equal(s.cards.find(c=>c.id===cid).status,'accepted');assert.ok(s.connections.every(x=>x.received===1));
-    assert.equal(s.pending,1);
+    assert.equal(s.pending,0);assert.equal(s.cards.find(c=>c.id===cid).scoreSource,'human');assert.equal(s.cards.find(c=>c.id===cid).effectiveScore,91);
     const rework=fromGrok(1);assert.equal(rework.status,0,rework.stderr);
     s=phase('replay');assert.equal(s.cards.length,2);assert.equal(s.cards.find(c=>c.provider==='grokbot').reworks,1);
     const off=phase('revoke');assert.equal(off.enabled,false);assert.equal(off.cards.length,2);

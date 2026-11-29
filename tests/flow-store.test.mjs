@@ -57,7 +57,9 @@ test('automatic flow works without items or bindings: folder grouping, normalize
     assert.equal(lookup(rows,e).lane,'unassigned');
     assert.equal(lookup(rows,f).p.id,lookup(rows,g).p.id);
     assert.equal(lookup(rows,g).lane,'unassigned');
-    assert.equal(lookup(rows,h).s.reason,'conflict');
+    assert.equal(lookup(rows,h).s.reason,'semantic');
+    assert.deepEqual(lookup(rows,h).s.tracks,['life','metacognition']);
+    assert.deepEqual(lookup(rows,e).s.tracks,[]);
     assert.ok(rows.every(x=>!x.p.takeover));
     assert.deepEqual(flow.snapshot(),s,'idempotent read');
   } finally {db.close();}
@@ -72,6 +74,7 @@ test('items supply explicit project and takeover; same folder/name inference is 
     items.execute({op:'bind',id:project,session:a}); items.execute({op:'takeover',id:project,session:a});
     let rows=flat(flow.snapshot());
     assert.equal(lookup(rows,b).p.itemId,project);
+    assert.deepEqual(new Set(lookup(rows,b).s.tracks),new Set(['software','life']));
     assert.equal(lookup(rows,b).s.reason,'cwd');
     assert.equal(lookup(rows,c).s.reason,'name');
     assert.equal(lookup(rows,d).lane,'unassigned');
@@ -82,6 +85,7 @@ test('items supply explicit project and takeover; same folder/name inference is 
     rows=flat(flow.snapshot());
     assert.equal(lookup(rows,ambig).s.reason,'conflict');
     assert.equal(lookup(rows,ambig).lane,'unassigned');
+    assert.deepEqual(lookup(rows,ambig).s.tracks,[]);
     assert.equal(lookup(rows,b).lane,'life','explicit single binding wins over conflicting workspace hints');
     item('North Star',['life']);
     assert.equal(lookup(flat(flow.snapshot()),c).s.reason,'conflict','same project title is not identity');
@@ -147,7 +151,7 @@ test('explicit corrections are scoped to a session, reversible, retained across 
     assert.equal(lookup(flat(new FlowStore(db,()=>config).snapshot()),r).s.corrected,true);
     moved=lookup(flat(flow.setTrack(r,'unassigned')),r); assert.equal(moved.lane,'unassigned');
     assert.equal(lookup(flat(flow.setTrack(r,null)),r).lane,'metacognition');
-    flow.setTrack(r,'life');
+    flow.setTrack(r,['life','software']);
     const [review]=reviews.execute({op:'propose',session:r});
     reviews.execute({op:'approve',id:review.id,kind:review.kind,version:review.version});
     assert.equal(db.prepare('SELECT COUNT(*) n FROM flow_track_override').get().n,0);
@@ -155,6 +159,37 @@ test('explicit corrections are scoped to a session, reversible, retained across 
     assert.equal(flow.location(r),null);
     assert.throws(()=>flow.setTrack(r,'life'),/no longer visible/);
   } finally {db.close();}
+});
+
+test('river memberships: one identity, per-session evidence, multi-line correction and stable project grouping', () => {
+  const {db,session,flow}=fixture();
+  try{
+    const folder='C:/Synthetic/Glass House',a=session(61,'codex','开发登录接口',folder),
+      b=session(62,'dsh','参加虹桥黑客松',folder),c=session(63,'dsh','继续',folder),
+      d=session(64,'grokbot','参加虹桥黑客松：开发登录接口与自我反思',folder);
+    const rows=flat(flow.snapshot());
+    assert.deepEqual(lookup(rows,a).s.tracks,['software']);
+    assert.deepEqual(lookup(rows,b).s.tracks,['life']);
+    assert.deepEqual(lookup(rows,c).s.tracks,[],'inconclusive sibling evidence must not become a multi-line session');
+    assert.equal(lookup(rows,c).s.reason,'conflict');
+    assert.deepEqual(lookup(rows,d).s.tracks,['life','software','metacognition']);
+    assert.equal(new Set(rows.map(r=>r.s.id)).size,4);
+    assert.equal(new Set(rows.map(r=>r.p.canonicalId)).size,1);
+    const changed=lookup(flat(flow.setTrack(a,['metacognition','life'])),a);
+    assert.equal(changed.lane,'metacognition');assert.deepEqual(changed.s.tracks,['metacognition','life']);
+    assert.equal(changed.p.canonicalId,lookup(rows,b).p.canonicalId);
+    assert.equal(changed.s.id,lookup(rows,a).s.id);assert.equal(changed.s.reason,'manual');
+    const reread=lookup(flat(new FlowStore(db,()=>config).snapshot()),a);
+    assert.deepEqual(changed.s,reread.s);
+    for(const bad of [['life','life'],['life','unassigned'],['other'],{},new Array(1),[null]]){
+      assert.throws(()=>flow.setTrack(a,bad),/Invalid flow track/);
+    }
+    assert.deepEqual(lookup(flat(flow.snapshot()),a).s,changed.s);
+    assert.deepEqual(lookup(flat(flow.setTrack(a,[])),a).s.tracks,[]);
+    assert.equal(lookup(flat(flow.snapshot()),a).s.corrected,true);
+    assert.deepEqual(lookup(flat(flow.setTrack(a,null)),a).s.tracks,['software']);
+    assert.equal(lookup(flat(flow.snapshot()),a).s.corrected,false);
+  }finally{db.close();}
 });
 
 test('only authorized, current, visible indexed sources can be listed or continued; fixture never executes', async () => {
@@ -172,6 +207,7 @@ test('only authorized, current, visible indexed sources can be listed or continu
     for(const hidden of [b,c,d]) {
       assert.deepEqual(await flow.continueSession(hidden,'open',ports,false),unavailable);
       assert.throws(()=>flow.setTrack(hidden,'software'));
+      assert.throws(()=>flow.setTrack(hidden,['software','life']));
     }
     assert.equal((await flow.continueSession(a,'open',ports,true)).reason,'preview_only');
     assert.equal((await flow.continueSession(e,'open',ports,false)).reason,'grok_reference');

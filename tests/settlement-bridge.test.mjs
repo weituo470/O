@@ -19,7 +19,7 @@ const modern={'io.modelcontextprotocol/protocolVersion':'2026-07-28','io.modelco
 const ID=/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/u;
 function checkRule(text){
   assert.match(text,/闲聊.*不出卡/u);
-  assert.match(text,/【ALL 任务结算卡 v1 · <[^\n]+>】\n1\. 时间：[^\n]+\n2\. 自评分：[^\n]+\n3\. 消耗 token：[^\n]+\n4\. 结果与证据：[^\n]+\n5\. 人类评分：待你评分\n6\. 状态与返工：[^\n]+/u);
+  assert.match(text,/【ALL 任务结算卡 v1 · <[^\n]+>】\n1\. 时间：[^\n]+\n2\. 自评分：[^\n]+\n3\. 消耗 token：[^\n]+\n4\. 结果与证据：[^\n]+\n5\. 人类评分：默认同自评分\n6\. 状态与返工：[^\n]+/u);
   for(const word of ['0至100','未回报','已知 N（不完整）','合计 N（已去重）','已中止','首次为0','重试'])assert.ok(text.includes(word),word);
 }
 function fixture(t){
@@ -53,14 +53,16 @@ test('bridge: legacy MCP exposes only submission, queues exact card without app 
 });
 test('bridge: modern protocol discovers or calls directly; mismatched versions cannot submit',t=>{
   const {dir}=fixture(t);
-  const r=mcp(dir,call(1,event,{_meta:modern}),make(2,'server/discover',{_meta:modern}),make(3,'tools/list',{_meta:modern}),
+  const newCard=card.replace('待你评分','默认同自评分');
+  const r=mcp(dir,call(1,{...event,card:newCard},{_meta:modern}),make(2,'server/discover',{_meta:modern}),make(3,'tools/list',{_meta:modern}),
     call(4,event,{_meta:{...modern,'io.modelcontextprotocol/protocolVersion':'2099-01-01'}}),
     call(5,event,{_meta:{'io.modelcontextprotocol/protocolVersion':'2026-07-28'}}));
   assert.equal(JSON.parse(r[0].result.content[0].text).status,'queued');assert.equal(r[0].result.resultType,'complete');
   assert.ok(r[1].result.supportedVersions.includes('2026-07-28'));assert.equal(r[1].result._meta['io.modelcontextprotocol/serverInfo'].name,'all-task-settlements');
   checkRule(r[1].result.instructions);checkRule(r[2].result.tools[0].description);
   assert.equal(r[2].result.tools.length,1);assert.equal(r[3].error.code,-32022);assert.equal(r[4].error.code,-32602);
-  assert.equal(fs.readdirSync(dir).length,1);
+  const [name]=fs.readdirSync(dir);assert.equal(fs.readdirSync(dir).length,1);
+  assert.equal(JSON.parse(fs.readFileSync(path.join(dir,name),'utf8')).card,newCard);
 });
 test('bridge: rejects role impersonation, text around card, forged human score, secrets, traversal, invalid score & token count',t=>{
   const {dir}=fixture(t);

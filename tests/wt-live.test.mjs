@@ -31,7 +31,7 @@ public static class AllWtVisible {
       GetClassName(h,s,256);
       if (!IsWindowVisible(h) || s.ToString()!="CASCADIA_HOSTING_WINDOW_CLASS") return true;
       s.Clear(); GetWindowText(h,s,256);
-      if(s.ToString().Contains("ALL / Codex / resume")) matches.Add(h.ToInt64());
+      if(s.ToString().Contains("O / Codex / resume")) matches.Add(h.ToInt64());
       return true;
     }, IntPtr.Zero);
     return matches.ToArray();

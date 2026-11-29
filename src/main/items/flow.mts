@@ -8,6 +8,16 @@ import type { TakeoverLocation } from './store.mjs';
 import { makeContinuation, type LaunchPorts } from '../launch/codex.mjs';
 
 const lanes = ['life', 'software', 'metacognition', 'unassigned'] as const;
+const tracksInOrder = ['life', 'software', 'metacognition'] as const;
+const bits:Record<Track,number> = {life:1,software:2,metacognition:4};
+const memberships = (x: unknown):Track[] | null => {
+  if(x===null)return null;
+  if(x==='unassigned')return [];
+  const a=Array.isArray(x)?x:[x];
+  if(a.length>3||a.includes(undefined)||!a.every(t=>tracksInOrder.some(track=>track===t))||new Set(a).size!==a.length)
+    throw Error('Invalid flow track');
+  return [...a] as Track[];
+};
 const norm = (s: string) => s.normalize('NFKC').toLowerCase().trim();
 const key = (r: SessionRef) => JSON.stringify([r.provider, r.profile, r.nativeId]);
 const hash = (s: string) => createHash('sha256').update(s).digest('hex');
@@ -39,7 +49,7 @@ function workspace(raw: unknown) {
     codeRoot: parts.slice(0, -1).some(p => /^(?:repos|sourcecode|src|code|dev)$/iu.test(p)) };
 }
 const vocabulary: Record<Track, RegExp> = {
-  life: /现实世界活动|黑客松报名|(?:黑客松|会议|大会|活动|比赛|展会).{0,8}(?:报名|签到|出行|日程|场地)|线下活动|出差行程|旅行计划|就医预约|酒店预订|活动报名|活动筹备|参赛报名|\bhackathon registration\b|\btravel itinerary\b/iu,
+  life: /现实世界活动|黑客松报名|(?:报名|参加|筹备|出席).{0,8}(?:黑客松|线下活动|会议|大会|比赛|展会)|(?:黑客松|会议|大会|活动|比赛|展会).{0,8}(?:报名|签到|出行|日程|场地|参赛|现场)|线下活动|出差行程|旅行计划|就医预约|酒店预订|活动报名|活动筹备|参赛报名|\bhackathon registration\b|\btravel itinerary\b/iu,
   software: /软件开发|代码(?:重构|审查|实现|调试)|修复.{0,6}(?:漏洞|错误|缺陷|崩溃|bug)|(?:开发|实现|调试|测试|修复|重构|构建).{0,8}(?:接口|登录|页面|前端|后端|代码|组件|编译|模块|编辑器|客户端)|(?:搭建|实现).{0,6}原型|(?:接口|代码|前端|后端|组件|项目).{0,4}(?:开发|调试|重构|部署)|单元测试|数据库迁移|\b(?:refactor|debugging|unit tests?|code review|fix bug|software development)\b/iu,
   metacognition: /元认知|思维模型|认知偏差|认知反思|决策(?:方法|偏差|复盘)|思维(?:复盘|反思)|自我(?:观察|反思|认知)|学习方法|\b(?:metacognition|cognitive bias|self.reflection)\b/iu,
 };
@@ -96,7 +106,7 @@ const visible = `FROM session_directory s JOIN index_source p ON
     AND s.configured_profile=json_extract(allowed.value,'$[1]')
   LEFT JOIN flow_track_override o USING(origin,profile,native_id)
   WHERE p.status IN ('ready','partial') AND s.last_seen=p.last_scan`;
-const columns = 's.origin,s.profile,s.native_id,s.title,s.updated_at,s.cwd,s.configured_profile,s.resume_kind,s.archived,s.compressed,s.visibility,o.track AS override';
+const columns = 's.origin,s.profile,s.native_id,s.title,s.updated_at,s.cwd,s.configured_profile,s.resume_kind,s.archived,s.compressed,s.visibility,o.track AS override,o.secondary_mask';
 
 export class FlowStore {
   constructor(private db: DatabaseSync, private sources: () => readonly SourceConfig[]) {}
@@ -131,14 +141,15 @@ export class FlowStore {
   }
   setTrack(value: unknown, choice: unknown): FlowSnapshot {
     const r = validatedRef(value);
-    if (choice !== null && !lanes.some(id => id === choice)) throw new Error('Invalid flow track');
+    const selected=memberships(choice);
     this.db.exec('BEGIN IMMEDIATE');
     try {
       if (!this.location(r)) throw new Error('Session is no longer visible');
-      if (choice === null) this.db.prepare('DELETE FROM flow_track_override WHERE origin=? AND profile=? AND native_id=?')
+      if (selected === null) this.db.prepare('DELETE FROM flow_track_override WHERE origin=? AND profile=? AND native_id=?')
         .run(r.provider, r.profile, r.nativeId);
-      else this.db.prepare(`INSERT INTO flow_track_override VALUES (?,?,?,?)
-        ON CONFLICT(origin,profile,native_id) DO UPDATE SET track=excluded.track`).run(r.provider, r.profile, r.nativeId, String(choice));
+      else this.db.prepare(`INSERT INTO flow_track_override(origin,profile,native_id,track,secondary_mask) VALUES (?,?,?,?,?)
+        ON CONFLICT(origin,profile,native_id) DO UPDATE SET track=excluded.track,secondary_mask=excluded.secondary_mask`)
+        .run(r.provider,r.profile,r.nativeId,selected[0]??'unassigned',selected.slice(1).reduce((b,t)=>b|bits[t],0));
       this.db.exec('COMMIT');
     } catch (err) { this.db.exec('ROLLBACK'); throw err; }
     return this.snapshot();
@@ -155,8 +166,8 @@ export class FlowStore {
     const groups = new Map<FlowLaneId, Map<string, FlowProject>>(lanes.map(l => [l, new Map()]));
     const items = this.db.prepare('SELECT id,name,intent,confirmed_progress FROM work_item ORDER BY name,id').all();
     const explicitTracks = this.db.prepare('SELECT item_id,track FROM work_item_track ORDER BY rowid').all();
-    const trackByItem = new Map<string,Track>();
-    for (const t of explicitTracks) if (!trackByItem.has(String(t.item_id))) trackByItem.set(String(t.item_id), t.track as Track);
+    const tracksByItem = new Map<string,Set<Track>>();
+    for (const t of explicitTracks) add(tracksByItem,String(t.item_id),[t.track as Track]);
     const byId = new Map(items.map(i => [String(i.id), i]));
     const itemNames = new Names<string>();
     for (const i of items) itemNames.add(String(i.name),String(i.id));
@@ -191,12 +202,12 @@ export class FlowStore {
       }
       return { ...seed,dir,names,bound,signals,imputed,ambiguousDir:!bound && (matches?.size ?? 0)>1 };
     });
-    function group(lane: FlowLaneId, base: string, name: string, itemId: string|null) {
+    function group(lane: FlowLaneId, base: string, name: string, itemId: string|null,canonicalId=base) {
       const pool = groups.get(lane)!;
       let g = pool.get(base);
       if (!g) {
         const i = itemId ? byId.get(itemId) : null;
-        g = { id: base, itemId, name, intent: text(i?.intent) ?? '', progress: text(i?.confirmed_progress) ?? '',
+        g = { id: base, canonicalId, itemId, name, intent: text(i?.intent) ?? '', progress: text(i?.confirmed_progress) ?? '',
           takeover: null, sessions: [] };
         pool.set(base,g);
       }
@@ -207,27 +218,37 @@ export class FlowStore {
       const candidates = bound ?? new Set([...names,...(dir ? byWorkspace.get(dir.id) ?? [] : [])]);
       const targetId = !ambiguousDir && candidates.size === 1 ? [...candidates][0] : null;
       const item = targetId ? byId.get(targetId) : null;
-      const tracks = dir ? hints.get(dir.id)! : new Set(signals);
-      const conflict = ambiguousDir || candidates.size > 1 || (!item && tracks.size > 1);
-      const inferred = targetId ? trackByItem.get(targetId) : !conflict && tracks.size === 1 ? [...tracks][0] : null;
-      const lane = (row.override ?? inferred ?? 'unassigned') as FlowLaneId;
+      // A multi-theme title or the explicit main lines of a single item are
+      // affirmative evidence. Disagreement between unrelated siblings in a
+      // shared directory is NOT evidence that the individual session is mixed.
+      const neighborhood = dir ? hints.get(dir.id)! : new Set<Track>();
+      const identityConflict = ambiguousDir || candidates.size > 1;
+      const itemTracks = targetId ? [...(tracksByItem.get(targetId)??[])] : [];
+      const inferredTracks:Track[] = identityConflict ? [] : itemTracks.length
+        ? [...new Set([...itemTracks,...signals])] : signals.length ? signals
+        : neighborhood.size===1 ? [...neighborhood] : [];
+      const conflict = identityConflict || (!inferredTracks.length && neighborhood.size>1);
+      const inferred = inferredTracks[0];
+      const tracks = row.override==null ? inferredTracks : row.override==='unassigned' ? []
+        : [row.override as Track,...tracksInOrder.filter(t=>t!==row.override&&(bits[t]&Number(row.secondary_mask)))];
+      const lane:FlowLaneId = tracks[0] ?? 'unassigned';
       const reason: FlowSession['reason'] = row.override ? 'manual' : conflict ? 'conflict' : bound ? 'bound'
-        : imputed || (item && names.size) ? 'name' : item || (dir && !signals.length && tracks.size === 1) ? 'cwd'
-        : tracks.size === 1 ? 'semantic' : 'unassigned';
+        : imputed || (item && names.size) ? 'name' : item || (dir && !signals.length && neighborhood.size === 1) ? 'cwd'
+        : signals.length ? 'semantic' : 'unassigned';
       const independent = !item && !(dir && candidates.size < 2);
       const canonical = item ? 'item:'+targetId : !independent ? 'workspace:'+hash(dir!.id) : 'independent:'+hash(id);
       // A manual move creates a lane-specific view of a project without cloning a session.
       const base = row.override && lane !== (inferred ?? 'unassigned') && !independent ? canonical+':view:'+lane : canonical;
       const name = item ? String(item.name) : !independent ? dir!.name : text(row.title) || `未命名 · ${r.provider} · ${r.nativeId.slice(-8)}`;
-      const g = group(lane,base,name,targetId);
+      const g = group(lane,base,name,targetId,canonical);
       g.sessions.push({ ...r, id: 'session:'+hash(id), title:text(row.title), updatedAt:text(row.updated_at), archived:row.archived===1,
-        compressed:row.compressed===1, visibility:row.visibility as FlowSession['visibility'], stale:false, reason, corrected:row.override!=null });
+        compressed:row.compressed===1, visibility:row.visibility as FlowSession['visibility'], stale:false, reason, corrected:row.override!=null,tracks });
       if (targetId && takeovers.get(id)?.has(targetId)) g.takeover = r;
     }
     // User-authored items need no source access. Never echo an inactive/stale takeover or its title.
     const represented = new Set(Array.from(groups.values()).flatMap(pool => Array.from(pool.values(), g => g.itemId)));
     for (const i of items) if (!represented.has(String(i.id))) {
-      group(trackByItem.get(String(i.id)) ?? 'unassigned','item:'+String(i.id),String(i.name),String(i.id));
+      group(tracksByItem.get(String(i.id))?.values().next().value ?? 'unassigned','item:'+String(i.id),String(i.name),String(i.id));
     }
     return {lanes: lanes.map(id => ({id,projects:[...groups.get(id)!.values()].sort((a,b) =>
       a.name.localeCompare(b.name,'zh-CN') || a.id.localeCompare(b.id))}))};

@@ -25,7 +25,7 @@ const reasonText: Record<ContinuationResult['reason'], string> = {
   grok_bot_unavailable: '未能确认此 Bot 的打开请求。可使用下方定位信息核对，不会自动重试。',
   dsh_session_requested: '已向 DSH 发出请求，但没有收到目标会话的确认。未重复启动，请在 DSH 核对。',
   dsh_selected: 'DSH 已选中原会话，返回的会话 ID 与所选目标一致。',
-  dsh_bridge_needed: '首次使用请允许 ALL 启用本地跳转扩展。只需一次，不用绑定每条会话。',
+  dsh_bridge_needed: '首次使用请允许 O 启用本地跳转扩展。只需一次，不用绑定每条会话。',
   dsh_bridge_not_ready: '扩展已安装，但 DSH 的跳转控件尚未就绪。请保存工作并重新打开 DSH 后再试。',
   dsh_session_unavailable: '未打开原会话。当前 DSH 只支持直接打开默认来源中的普通会话；可查看下方记录信息。',
   dsh_file_selected_requested: '已请求资源管理器选中日志文件；此操作不切换 DSH 对话。',

@@ -25,6 +25,7 @@ function base32(input: Uint8Array) {
   }
   return bits ? out + BASE32[(acc << (5 - bits)) & 31] : out;
 }
+export const grokCacheFileName=(key:string)=>base32(Buffer.from(key))+'.blob';
 
 function keyOf(name: string) {
   const encoded = name.replace(/\.blob$/i, '').toLowerCase();

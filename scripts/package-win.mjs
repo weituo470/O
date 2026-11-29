@@ -32,7 +32,7 @@ include('integrations/settlement-bridge');
 for (const file of ['pnpm-lock.yaml', 'package.json', 'THIRD_PARTY_NOTICES.md', 'scripts/demo-sources.mjs', 'scripts/package-win.mjs','scripts/dsh-bridge-setup.ps1']) {
   key.update(readFileSync(at(file)));
 }
-const name = `ALL-${version}-win-${process.arch}-${key.digest('hex').slice(0, 10)}`;
+const name = `O-${version}-win-${process.arch}-${key.digest('hex').slice(0, 10)}`;
 const target = join(release, name);
 const zip = join(release, name + '.zip');
 const partialZip = join(release, name + '.partial.zip');
@@ -46,12 +46,12 @@ function copySynthetic(source, dest) {
     else if (file.isFile()) writeFileSync(b, readFileSync(a));
   }
 }
-if (!existsSync(zip) || !existsSync(join(target, 'ALL.exe'))) {
+if (!existsSync(zip) || !existsSync(join(target, 'O.exe'))) {
   if (existsSync(target)) throw new Error('Incomplete package directory exists; remove it manually before retrying');
   cpSync(dirname(electron), target, { recursive: true, force: false, errorOnExist: true });
-  renameSync(join(target, 'electron.exe'), join(target, 'ALL.exe'));
+  renameSync(join(target, 'electron.exe'), join(target, 'O.exe'));
   const wer = join(target, 'electron_wer.dll');
-  if (existsSync(wer)) renameSync(wer, join(target, 'ALL_wer.dll'));
+  if (existsSync(wer)) renameSync(wer, join(target, 'O_wer.dll'));
   const app = join(target, 'resources', 'app');
   mkdirSync(app, { recursive: true });
   cpSync(at('dist'), join(app, 'dist'), { recursive: true });
@@ -69,14 +69,14 @@ if (!existsSync(zip) || !existsSync(join(target, 'ALL.exe'))) {
   for (const source of createDemo().configs) {
     copySynthetic(source.root, join(app, 'demo', source.provider));
   }
-  writeFileSync(join(target, 'README.txt'), '\uFEFFALL Windows candidate / ' + version
-    + '\r\nRun ALL.exe in this directory. Keep the files together.\r\nUse ALL.exe --demo for synthetic data; normal startup does not scan user sessions.\r\n');
+  writeFileSync(join(target, 'README.txt'), '\uFEFFO Windows candidate / ' + version
+    + '\r\nRun O.exe in this directory. Keep the files together.\r\nUse O.exe --demo for synthetic data; normal startup does not scan user sessions.\r\n');
   const packed = spawnSync(tar, ['-a', '-cf', partialZip, '-C', release, name], { stdio: 'inherit', windowsHide: true });
   if (packed.error || packed.status !== 0) throw new Error('Could not archive the package');
   renameSync(partialZip, zip);
 }
 const report = { name, version, architecture: process.arch, electron: meta.devDependencies.electron,
-  zip, exe: join(target, 'ALL.exe'), sha256: await hashFile(zip) };
+  zip, exe: join(target, 'O.exe'), sha256: await hashFile(zip) };
 writeFileSync(latest, JSON.stringify(report, null, 2) + '\n');
 writeFileSync(zip + '.sha256', report.sha256 + '  ' + name + '.zip\n');
 console.log(JSON.stringify(report, null, 2));

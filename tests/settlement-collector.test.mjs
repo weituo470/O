@@ -45,6 +45,15 @@ test('metadata permission does not grant card scanning; capture native final onl
  assert.equal((await f.collector.refresh()).captured,0);
  f.advance(t0+130);f.collector.setEnabled('codex',true);assert.equal((await f.collector.refresh()).captured,0);assert.equal(f.store.count(),2);
 });
+test('Codex: structured trailing citations do not hide a default-scored card; other text is never stripped or stored',async t=>{
+ const f=fixture(t,'codex'),footer=['<oai-mem-citation>','<citation_entries>','MEMORY.md:3-6|note=[private sample note]','</citation_entries>','<rollout_ids>',id,'</rollout_ids>','</oai-mem-citation>'].join('\n');
+ const c=key=>card(key).replace('待你评分','默认同自评分'),good=c('citation-ok')+'\n'+footer;
+ f.put(cn(id),lines(cHeader(id),ce(good),complete(good),ce(c('followed')+'\n'+footer+'\nordinary trailing content'),
+    ce(c('malformed')+'\n'+footer.replace('MEMORY.md:3-6|note=[private sample note]','not a citation')),ce(c('extra')+'\ncomment\n'+footer)));
+ f.collector.setEnabled('codex',true);await f.collector.refresh();
+ assert.deepEqual(f.store.list().map(x=>[x.taskKey,x.selfScore,x.humanScore]),[['citation-ok',88,null]]);
+ assert.ok(!JSON.stringify(f.local.prepare('SELECT * FROM all_task_delivery').all()).includes('private sample note'));
+});
 test('DSH v4 concatenated compressed frames: only last committed model message of successfully closed root turn; no chunks, tools, reasoning or aborted turns',async t=>{
  const f=fixture(t,'dsh');
  const msg=(turn,content,kind='model')=>({type:'assistant/message',time:t0+50,data:{turn,message:{role:'assistant',source:{kind},content}}});

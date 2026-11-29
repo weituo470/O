@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; base-uri 'none'; form-action 'none'">
+<title>O · 连接总管实验</title>
+<link rel="stylesheet" href="./ui.css">
+<main>
+  <header><span class="mark">O</span><div><small>内测预检</small><h1>连接总管</h1></div></header>
+  <p id="mode">仅验证你的 ChatGPT 套餐连接、模型和识图。不读取 O 和 Codex 的会话或配置。</p>
+  <section aria-labelledby="accounts"><h2 id="accounts">1. 连接账号</h2>
+    <p id="connection" role="status">尚未连接</p>
+    <div class="actions"><button id="connect" class="primary">Continue with ChatGPT</button><button id="different">使用其他账号</button><button id="disconnect" hidden>断开</button><button id="cancel" hidden>取消等待</button></div>
+  </section>
+  <section aria-labelledby="probes"><h2 id="probes">2. 运行最小测试</h2>
+    <div class="choice"><label for="models">本账号可用模型</label><select id="models" disabled></select><button id="refresh" disabled>刷新</button></div>
+    <p id="hint">你点击测试后，才会发出一条请求。只发送合成内容，使用本人的 ChatGPT 套餐。</p>
+    <div class="actions"><button id="text" disabled>测试文字</button><button id="image" disabled>测试识图</button></div>
+  </section>
+  <section id="out" hidden aria-labelledby="outLabel"><h2 id="outLabel">测试结果</h2><p id="summary"></p><pre id="reply"></pre></section>
+  <p id="message" role="status"></p>
+</main>
+<script src="./ui.js"></script>
+</html>

@@ -26,6 +26,8 @@ test('sealed v1 round trip includes committed WAL data, not uncommitted changes'
   const {db,p} = await fixture(t);
   try {
     assert.ok((await readFile(p('source-wal'))).length > 32);
+    db.exec("INSERT INTO session_directory(origin,profile,native_id) VALUES('dsh','fixture','s'); INSERT INTO flow_track_override VALUES ('dsh','fixture','s','life',6)");
+    db.exec("UPDATE work_item SET next_step='Run the demo',blocker='Waiting for approval'");
     db.exec("BEGIN IMMEDIATE; UPDATE work_item SET intent='not committed'");
     await pack(p('source'), p('key'), p('sealed'));
     db.exec('ROLLBACK');
@@ -36,10 +38,45 @@ test('sealed v1 round trip includes committed WAL data, not uncommitted changes'
     const loaded = new DatabaseSync(p('restored'), {readOnly: true});
     try {
       assert.equal(loaded.prepare('SELECT intent FROM work_item').get().intent, 'synthetic private sample 2026');
-      assert.equal(loaded.prepare('PRAGMA user_version').get().user_version,6);
+      assert.equal(loaded.prepare('PRAGMA user_version').get().user_version,8);
+      assert.deepEqual({...loaded.prepare('SELECT next_step,blocker FROM work_item').get()},{next_step:'Run the demo',blocker:'Waiting for approval'});
+      assert.equal(loaded.prepare("SELECT secondary_mask FROM flow_track_override WHERE track='life'").get().secondary_mask,6);
       assert.equal(loaded.prepare('PRAGMA integrity_check').get().integrity_check,'ok');
     } finally { loaded.close(); }
   } finally { db.close(); }
+});
+
+test('v6 backup remains readable and upgrading old manual single-lane overrides does not invent secondary tracks',async t=>{
+  const {db,p}=await fixture(t);
+  try{
+    db.exec(`ALTER TABLE work_item DROP COLUMN next_step; ALTER TABLE work_item DROP COLUMN blocker;
+      ALTER TABLE flow_track_override DROP COLUMN secondary_mask; PRAGMA user_version=6;
+      INSERT INTO session_directory(origin,profile,native_id) VALUES('codex','fixture','s');
+      INSERT INTO flow_track_override VALUES('codex','fixture','s','metacognition')`);
+    await pack(p('source'),p('key'),p('v6'));await restore(p('v6'),p('key'),p('restored'));
+  }finally{db.close();}
+  const upgraded=openWorkspace(p('restored'));
+  try{
+    assert.equal(upgraded.prepare('PRAGMA user_version').get().user_version,8);
+    assert.deepEqual({...upgraded.prepare('SELECT next_step,blocker FROM work_item').get()},{next_step:'',blocker:''});
+    const row=upgraded.prepare('SELECT track,secondary_mask FROM flow_track_override').get();
+    assert.equal(row.track,'metacognition'); assert.equal(row.secondary_mask,0);
+    upgraded.exec('DELETE FROM session_directory');assert.equal(upgraded.prepare('SELECT COUNT(*) n FROM flow_track_override').get().n,0);
+  }finally{upgraded.close();}
+});
+
+test('restored v7 work items keep their intent and progress and start with unknown next step and blocker',async t=>{
+  const {db,p}=await fixture(t);
+  try{
+    db.exec('ALTER TABLE work_item DROP COLUMN next_step; ALTER TABLE work_item DROP COLUMN blocker; PRAGMA user_version=7');
+    await pack(p('source'),p('key'),p('v7'));await restore(p('v7'),p('key'),p('restored'));
+  }finally{db.close();}
+  const upgraded=openWorkspace(p('restored'));
+  try{
+    assert.equal(upgraded.prepare('PRAGMA user_version').get().user_version,8);
+    assert.deepEqual({...upgraded.prepare('SELECT intent,confirmed_progress,next_step,blocker FROM work_item').get()},
+      {intent:'synthetic private sample 2026',confirmed_progress:'done',next_step:'',blocker:''});
+  }finally{upgraded.close();}
 });
 
 test('wrong key, tamper and truncation fail without publishing any plaintext', async t => {
@@ -79,7 +116,7 @@ test('arbitrary and future-schema SQLite databases and broken references cannot 
   try {
     db.exec("PRAGMA foreign_keys=OFF; INSERT INTO work_item_track(item_id,track) VALUES('orphan','life')");
     await assert.rejects(pack(p('source'),p('key'),p('sealed')), /foreign-key/);
-    db.exec('PRAGMA user_version=7');
+    db.exec('PRAGMA user_version=9');
     await assert.rejects(pack(p('source'),p('key'),p('sealed')), /schema/);
   } finally { db.close(); }
   const other = new DatabaseSync(p('other'));
@@ -98,6 +135,6 @@ test('public CLI works with Unicode and spaced paths, returns non-zero on repeat
   await run('keygen','--key',p('独立恢复密钥'));
   await run('pack','--db',p('合成 DB.sqlite'),'--key',p('独立恢复密钥'),'--out',p('样本.allbackup'));
   const {stdout} = await run('restore','--in',p('样本.allbackup'),'--key',p('独立恢复密钥'),'--out',p('取回.sqlite'));
-  assert.match(stdout,/bundle v1 \/ SQLite schema v5 or v6 \/ restore/);
+  assert.match(stdout,/bundle v1 \/ SQLite schema v5–v8 \/ restore/);
   await assert.rejects(run('restore','--in',p('样本.allbackup'),'--key',p('独立恢复密钥'),'--out',p('取回.sqlite')),{code:1});
 });

@@ -27,6 +27,9 @@ function allowedPath(path: string) {
   return normalized;
 }
 function keyOf(path: string) { return process.platform === 'win32' ? path.toLowerCase() : path; }
+/** A provider has only one enabled directory. Its index identity stays stable across
+ * reconnects, but revocable derivative grants must bind to a fresh generation. */
+export const sourceConsentGenerationKey = (provider: Provider) => 'source-consent-generation:v1:' + provider;
 
 export class SourceRegistry {
   private drafts = new Map<Provider, { draft: SourceDraft; expires: number; fromDefault: boolean }>();
@@ -119,6 +122,10 @@ export class SourceRegistry {
         }
         this.db.exec('BEGIN IMMEDIATE');
         try {
+          // Same commit as the permission change. Revocation must survive a crash
+          // even when the body learner was never constructed or did not get a tick.
+          this.db.prepare('INSERT OR REPLACE INTO workspace_meta(key,value) VALUES(?,?)')
+            .run(sourceConsentGenerationKey(provider), randomUUID());
           this.db.prepare(`UPDATE index_source SET enabled=0 WHERE provider=? AND configured_profile IN
             (SELECT profile FROM approved_source WHERE provider=?)`).run(provider, provider);
           this.db.prepare('UPDATE approved_source SET enabled=0 WHERE provider=?').run(provider);

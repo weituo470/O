@@ -108,6 +108,7 @@ async function nativeProbe() {
     }, selector, label);
   };
   const chooseTrack = async t => {
+    if (!await has(tid('flow-track-'+t))) await click(tid('flow-view-list'));
     const sel = tid('flow-track-'+t);
     await click(sel);
     await poll(() => call(s => document.querySelector(s)?.getAttribute('aria-pressed') === 'true', sel), 'active ' + t);
@@ -236,7 +237,7 @@ async function nativeProbe() {
   await click(tid('flow-unassigned'));
   await chooseNode(names[6]);
   await click(tid('flow-adjust')+' > summary');
-  await select('select[aria-label="调整主线"]','元认知');
+  await click('[data-flow-membership="metacognition"]');
   await click(tid('flow-apply'));
   await poll(() => call(async id => (await window.allDesktop.flow()).lanes
     .find(l => l.id === 'metacognition').projects.some(p => p.sessions.some(s => s.nativeId === id && s.corrected)), rows[6].id),

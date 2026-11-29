@@ -6,9 +6,11 @@ import {record} from './sources/contracts.mjs';
 import {sessionFingerprinter} from './items/tombstones.mjs';
 import {TaskSettlementStore,SETTLEMENT_RULE} from './task-settlement.mjs';
 import {SettlementCollector} from './settlement-collector.mjs';
+import {GrokRatingCollector} from './grok-task-ratings.mjs';
+import {CodexRatingCollector} from './codex-task-ratings.mjs';
 import {SettlementInbox,SETTLEMENT_INBOX_PROFILE} from './settlement-inbox.mjs';
 import {ClaudeSettlementConnector,connectorConfig,deliveryRule} from './settlement-connector.mjs';
-import {listTaskPolicies,setTaskPolicy} from './task-policy.mjs';
+import {listTaskPolicies,setTaskPolicy,upgradeManagedTaskPolicy} from './task-policy.mjs';
 import type {SettlementPageState} from '../shared/settlements.js';
 
 // The renderer never supplies a path, executable, raw SQL, a native author identity or a clock value.
@@ -17,6 +19,8 @@ export class SettlementService {
   private local:DatabaseSync;
   private store:TaskSettlementStore;
   private collector:SettlementCollector;
+  private grok:GrokRatingCollector;
+  private codex:CodexRatingCollector;
   private inbox:SettlementInbox;
   private connector:ClaudeSettlementConnector;
   private closed=false;
@@ -31,13 +35,32 @@ export class SettlementService {
     this.inbox=new SettlementInbox(this.local,this.store,join(dirname(path),'settlement-inboxes'));
     this.connector=new ClaudeSettlementConnector(this.local,policyHome);
     this.collector=new SettlementCollector(workspace,this.store,getSources,undefined,this.local);
+    const fingerprint=sessionFingerprinter(workspace);
+    const forgotten=workspace.prepare('SELECT 1 FROM forgotten_session WHERE fingerprint=?');
+    this.grok=new GrokRatingCollector(this.local,this.store,getSources,Date.now,
+      (profile,bot)=>!forgotten.get(fingerprint('grokbot',profile,bot)));
+    const selected=workspace.prepare(`SELECT s.updated_at FROM session_directory s JOIN index_source x ON
+      x.provider=s.origin AND x.configured_profile=s.configured_profile AND x.active_profile=s.profile
+      AND x.enabled=1 AND x.status IN ('ready','partial') AND s.last_seen=x.last_scan
+      WHERE s.origin='codex' AND s.configured_profile=? AND s.profile=? AND s.native_id=?
+        AND s.archived=0 AND s.visibility='local-log' LIMIT 1`);
+    const codexSources=()=>getSources().filter(s=>s.provider==='codex');
+    this.codex=new CodexRatingCollector(this.local,this.store,id=>{
+      const rows=codexSources().flatMap(source=>{
+        if(forgotten.get(fingerprint('codex',source.profile,id)))return [];
+        const row=selected.get(source.profile,source.profile,id);
+        return row?[{source,nativeId:id,updatedAt:String(row.updated_at??'')}]:[];
+      });
+      return rows.length===1?rows[0]:null;
+    },()=>codexSources().length>0);
     // Repair the small cross-DB window after an interrupted approved forget. If a
     // refreshed backup still contains a tombstone, never resurrect its native cards.
     const tombstones=new Set(workspace.prepare('SELECT fingerprint FROM forgotten_session').all().map(x=>x.fingerprint));
     if(tombstones.size){
       const fp=sessionFingerprinter(workspace);
-      const candidates=this.local.prepare("SELECT DISTINCT provider,profile,native_id FROM all_task_ticket WHERE provider IN ('codex','dsh')").all();
-      for(const row of candidates){const [p,a,n]=[row.provider,row.profile,row.native_id].map(String);if(tombstones.has(fp(p,a,n)))this.forget(p,a,n);}
+      const candidates=this.local.prepare("SELECT DISTINCT provider,profile,native_id FROM all_task_ticket WHERE provider IN ('codex','dsh','grokbot')").all();
+      for(const row of candidates){const [p,a,key]=[row.provider,row.profile,row.native_id].map(String);
+        const n=p==='grokbot'?key.split('/')[0]:key;if(tombstones.has(fp(p,a,n)))this.forget(p,a,n);}
     }
   }
   background(refreshIndex?:()=>Promise<boolean>){
@@ -45,6 +68,8 @@ export class SettlementService {
     this.lastScan=Date.now();
     // Push delivery must not depend on successful index discovery or permission to read chat logs.
     void this.inbox.drain().catch(()=>{});
+    void this.grok.refresh().catch(()=>{});
+    void this.codex.refresh().catch(()=>{});
     if(!this.collector.status().some(x=>x.enabled))return;
     void (async()=>{
       if(refreshIndex&&Date.now()-Number(this.workspace.prepare('SELECT committed_at FROM index_scan WHERE singleton=1').get()?.committed_at??0)>65000)
@@ -53,28 +78,63 @@ export class SettlementService {
     })().catch(()=>{});
   }
   changedSources(){this.collector.status();}
-  pendingRatings(){return Number(this.local.prepare('SELECT count(*) n FROM all_task_ticket t JOIN all_task_delivery d ON t.id=d.ticket AND t.latest=d.reworks WHERE d.human_score IS NULL').get()?.n??0);}
+  // Compatibility with the global task badge: every captured delivery has a
+  // validated self score. An absent human override is not unfinished work.
+  pendingRatings(){return 0;}
   captureSteward(text:string,id:number){
     return this.store.capture({provider:'steward',profile:'local',nativeId:'all-steward',role:'assistant',final:true,text,eventId:String(id),at:Date.now()});
   }
   private stewardEnabled(){return this.workspace.prepare("SELECT value FROM workspace_meta WHERE key='steward-settlement-rule'").get()?.value==='1';}
   private setSteward(enabled:boolean){this.workspace.prepare('INSERT OR REPLACE INTO workspace_meta VALUES(?,?)').run('steward-settlement-rule',enabled?'1':'0');}
-  forget(provider:string,profile:string,nativeId:string){this.store.forgetSession(provider,profile,nativeId);}
-  close(){this.closed=true;this.inbox.close();this.collector.stop();this.local.close();}
-  private async snapshot(notice?:string):Promise<SettlementPageState>{
-    const policies: SettlementPageState['policies']=[{id:'steward',name:'ALL 总管',status:this.stewardEnabled()?'installed':'available',path:null,
+  forget(provider:string,profile:string,nativeId:string){
+    if(provider==='grokbot')this.grok.forget(profile,nativeId);
+    if(provider==='codex')this.codex.forget(profile,nativeId);
+    this.store.forgetSession(provider,profile,nativeId);
+  }
+  close(){this.closed=true;this.inbox.close();this.collector.stop();this.grok.stop();this.codex.stop();this.local.close();}
+  private async snapshot(notice?:string,grokOptions=false):Promise<SettlementPageState>{
+    const policies: SettlementPageState['policies']=[{id:'steward',name:'O 总管',status:this.stewardEnabled()?'installed':'available',path:null,
       note:'启用后，模型完成独立交付时在对话末尾出卡，并保存这张卡；本机导航、问答和补问不强制出卡。',docs:''},...await listTaskPolicies(this.policyHome)];
     const received=Object.fromEntries(this.local.prepare("SELECT provider,count(*) n FROM all_task_ticket WHERE provider!='manual' AND profile!=? GROUP BY provider").all(SETTLEMENT_INBOX_PROFILE).map(r=>[String(r.provider),Number(r.n)]));
     const inboxes=this.inbox.status(),claude=inboxes.find(b=>b.provider==='claude'&&b.enabled);
-    const total=this.store.count(),rows=this.pendingOnly?this.pendingRatings():total;
+    const scoring=this.store.scoring(),total=scoring.defaultedCount+scoring.humanCount,rows=this.pendingOnly?scoring.defaultedCount:total;
     this.offset=Math.min(this.offset,Math.max(0,Math.floor((rows-1)/100)*100));
     return {policies,received,sources:this.collector.status(),inboxes,claudeConnector:this.connector.status(claude?.path),rule:SETTLEMENT_RULE,
-      page:{total:rows,offset:this.offset,pendingOnly:this.pendingOnly},total,cards:this.store.list(100,this.offset,this.pendingOnly),fixture:this.fixture,notice};
+      page:{total:rows,offset:this.offset,pendingOnly:this.pendingOnly},total,scoring,cards:this.store.list(100,this.offset,this.pendingOnly),fixture:this.fixture,notice,
+      grokAuto:this.grok.status(grokOptions),codexAuto:this.codex.status()};
   }
   async execute(input:unknown):Promise<SettlementPageState>{
     const r=record(input); if(!r)throw Error('无效的结算操作。');
     switch(r.op){
       case 'status':return this.snapshot();
+      case 'grok-rating-options':return this.snapshot(undefined,true);
+      case 'grok-rating-start':{
+        this.grok.start(r.botId,r.scope);
+        return this.snapshot('已监听该 Bot 从现在起的新卡和本人评分；不读取旧交付。');
+      }
+      case 'grok-rating-stop':{
+        this.grok.pause();
+        return this.snapshot('已停止自动收集。已入账的卡和评分保留。');
+      }
+      case 'grok-rating-undo':{
+        if(typeof r.id!=='string'||typeof r.revision!=='number')break;
+        this.store.undoGrokRating(r.id,r.revision);
+        return this.snapshot('已撤销这条自动评分。原消息重复同步不会再次评分。');
+      }
+      case 'codex-rating-start':{
+        if(typeof r.thread!=='string')break;
+        await this.codex.start(r.thread.trim().toLowerCase());
+        return this.snapshot('已监听这一条 Codex 原会话，从现在起生效；不回填历史。');
+      }
+      case 'codex-rating-stop':{
+        this.codex.pause();
+        return this.snapshot('已停止 Codex 原会话评分。已入账的卡和分数保留。');
+      }
+      case 'native-rating-undo':{
+        if(typeof r.id!=='string'||typeof r.revision!=='number')break;
+        this.store.undoNativeRating(r.id,r.revision);
+        return this.snapshot('已撤销这条自动评分。原消息重复同步不会再次评分。');
+      }
       case 'list':{
         if(typeof r.offset!=='number'||!Number.isSafeInteger(r.offset)||r.offset<0||r.offset%100!==0||typeof r.pendingOnly!=='boolean')break;
         this.offset=r.offset;this.pendingOnly=r.pendingOnly;return this.snapshot();
@@ -103,7 +163,18 @@ export class SettlementService {
         const before=this.inbox.status().reduce((s,b)=>s+b.received,0);
         await this.inbox.drain();
         const added=this.inbox.status().reduce((s,b)=>s+b.received,0)-before;
-        const n=await this.collector.refresh();return this.snapshot('本轮新增或更新 '+(n.captured+added)+' 张（专属收件箱 '+added+' 张）。'+(n.skipped?'另有 '+n.skipped+' 个日志本轮无法核对，可手工导入。':'')+'未获授权的来源不会读取。');
+        const [n,g,c]=await Promise.all([this.collector.refresh(),this.grok.refresh(),this.codex.refresh()]);
+        return this.snapshot('本轮新增或更新 '+(n.captured+added+g.cards+c.cards)+' 张（专属收件箱 '+added+' 张）。'+
+          (g.ratings?'Grok Bot 原会话入账 '+g.ratings+' 笔人工评分。':'')+
+          (c.ratings?'Codex 原会话入账 '+c.ratings+' 笔人工评分。':'')+
+          (n.skipped?'另有 '+n.skipped+' 个日志本轮无法核对，可手工导入。':'')+'未获授权的来源不会读取。');
+      }
+      case 'upgrade-policies':{
+        const rows=listTaskPolicies(this.policyHome).filter(x=>x.updateAvailable);
+        let done=0;const failed:string[]=[];
+        for(const item of rows){try{if(upgradeManagedTaskPolicy(item.id,this.policyHome).status==='installed')done++;
+          else failed.push(item.name);}catch{failed.push(item.name);}}
+        return this.snapshot('已更新 '+done+' 项原有受管规则。'+(failed.length?'未更新：'+failed.join('、')+'。':'')+'没有新启用工具或收集来源；新会话加载新规则。');
       }
       case 'install-available':{
         const rows=(await listTaskPolicies(this.policyHome)).filter(x=>x.status==='available');
@@ -127,7 +198,7 @@ export class SettlementService {
       }
       case 'rate':{
         if(typeof r.id!=='string'||!Number.isInteger(r.score)||typeof r.score!=='number'||!Number.isInteger(r.revision)||typeof r.revision!=='number'||
-          (r.status!=='accepted'&&r.status!=='rework'&&r.status!=='aborted'))break;
+          (r.status!==undefined&&r.status!=='accepted'&&r.status!=='rework'&&r.status!=='aborted'))break;
         this.store.rate(r.id,r.score,r.status,r.revision);return this.snapshot('已保存你对这一版交付的评分。');
       }
       case 'import':{

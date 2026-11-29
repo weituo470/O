@@ -1,0 +1,75 @@
+.river-shell {--map-ink:#243b46;--map-muted:#526773;--map-line:#d6dfe0;container-type:inline-size;min-width:0;isolation:isolate;margin-block:17px 24px;color:var(--map-ink);}
+.river-bar,.river-context,.river-foot,.river-key {display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;}
+.river-bar {padding:16px 19px 10px;border:1px solid var(--map-line);border-bottom:0;border-radius:13px 13px 0 0;background:#fff;}
+.river-heading {display:flex;align-items:center;gap:11px;min-width:0;}
+.river-heading>i {display:grid;place-items:center;width:36px;height:36px;border:1px solid #b9d3c9;border-radius:50%;color:#286d58;background:#eef6ef;}
+.river-heading>i svg {width:21px;height:21px;}
+.flow-page .river-heading h2 {font-size:19px;font-weight:685;line-height:1.35;color:var(--map-ink);letter-spacing:.015em;}
+.river-heading>div>span {display:block;font-size:12px;line-height:1.5;color:var(--map-muted);}
+.river-period {display:inline-flex;align-items:center;border:1px solid #d2d7de;background:#f4f6f7;border-radius:7px;padding:2px;gap:2px;}
+.flow-page .river-period button {min-height:32px;padding:3px 11px;border:1px solid transparent;border-radius:5px;color:#586571;font-size:13px;font-weight:550;line-height:1.3;white-space:nowrap;}
+.flow-page .river-period button[aria-pressed=true] {background:#fff;border-color:#c9d1d4;color:#1f473e;box-shadow:0 1px 3px #1b383915;}
+.flow-page .river-period button:hover {color:#205543;background:#eaf1ed;}
+.river-context {padding:5px 19px 12px;border-inline:1px solid var(--map-line);background:#fff;gap:8px;}
+.river-legend {display:flex;align-items:center;gap:8px 16px;flex-wrap:wrap;}
+.river-legend>span {display:inline-flex;align-items:center;gap:5px;color:var(--map-muted);white-space:nowrap;font-size:12px;line-height:1.4;}
+.river-legend i {width:13px;height:4px;border-radius:3px;background:var(--river-ink);}
+.river-legend b {color:var(--river-ink);font-size:11px;font-weight:680;font-variant-numeric:tabular-nums;}
+.river-project {display:inline-flex;align-items:center;gap:2px;color:var(--map-muted);min-width:0;max-width:100%;}
+.flow-page .river-project select {min-height:30px;max-width:190px;min-width:0;border:0;background:transparent;color:var(--map-muted);font-size:13px;padding:3px;cursor:pointer;}
+.river-stage {position:relative;overflow:hidden;isolation:isolate;width:100%;height:clamp(308px,44vh,470px);min-width:0;border:1px solid var(--map-line);background-color:#f6f8f4;background-image:radial-gradient(#aab9b35c .75px,transparent .85px);background-size:15px 15px;touch-action:none;cursor:grab;user-select:none;overscroll-behavior:contain;outline-offset:-3px;}
+.river-stage:focus-visible{outline:2px solid #6654a7;}
+.river-stage.is-dragging {cursor:grabbing;}
+.river-water {position:absolute;inset:0;pointer-events:none;}
+.river-water text {font-family:inherit;font-size:11px;font-weight:575;letter-spacing:.02em;font-variant-numeric:tabular-nums;}
+.flow-page .river-node {position:absolute;z-index:1;display:grid;place-items:center;transform:translate(-50%,-50%);width:34px;height:34px;min-height:34px;padding:0;border:1px solid color-mix(in srgb,var(--river-ink) 65%,white);border-radius:50%;color:var(--river-ink);background:#fff;box-shadow:0 0 0 3px #f8faf5cf,0 2px 4px #243e3924;line-height:1;cursor:pointer;}
+.river-node::before {content:'';position:absolute;inset:-5px;border-radius:50%;}
+.flow-page .river-node:hover,.flow-page .river-node:focus-visible,.flow-page .river-node.is-selected {outline:2px solid var(--river-ink);outline-offset:2px;z-index:3;}
+.river-node .provider-logo {display:inline-grid;place-items:center;pointer-events:none;}
+.river-node-caption {position:absolute;top:calc(100% + 4px);left:50%;transform:translateX(-50%);display:block;max-width:92px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#2b414c;font-size:11px;line-height:17px;font-weight:575;text-shadow:0 0 4px #fff,0 0 2px #fff;padding:0 3px;border-radius:3px;background:#f8faf5d9;pointer-events:none;}
+.river-node-project {position:absolute;top:calc(100% + 19px);left:50%;transform:translateX(-50%);max-width:88px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:10px;color:#516761;line-height:14px;background:#f6f8f4df;pointer-events:none;}
+@container (max-width:760px){.river-node-project{display:none;}}
+@media(max-height:720px){.river-node-project{display:none;}}
+.flow-page .river-node.is-cluster {background:color-mix(in srgb,var(--river-ink) 7%,white);box-shadow:3px -3px 0 -1px #fff,3px -3px 0 0 var(--river-ink),0 0 0 3px #f8faf5dc;}
+.river-bundle {position:absolute;bottom:calc(100% - 11px);left:calc(100% - 11px);display:grid;place-items:center;min-width:17px;height:17px;padding:1px 4px;border:1.5px solid #fff;border-radius:10px;background:var(--river-ink);color:white;font-size:10px;font-weight:720;line-height:1;font-variant-numeric:tabular-nums;}
+.river-empty {position:absolute;left:50%;top:54%;width:max-content;max-width:calc(100% - 28px);transform:translate(-50%,-50%);border:1px solid #cad6d3;border-radius:8px;background:#fffffff5;padding:12px 17px;text-align:center;box-shadow:0 3px 15px #26483b0c;cursor:default;}
+.river-empty strong {display:block;color:#2d4845;font-size:16px;}
+.flow-page .river-empty p {font-size:12px;line-height:1.6;color:#546a70;margin-top:3px;}
+.flow-page .river-empty button,.flow-page .river-measure button {min-height:30px;padding:2px 4px;font-size:12px;color:#405b85;text-decoration:underline;text-underline-offset:3px;}
+.river-foot {padding:7px 13px 7px 18px;border:1px solid var(--map-line);border-top:0;border-radius:0 0 13px 13px;background:#fff;}
+.river-measure {display:flex;align-items:center;flex-wrap:wrap;gap:4px;font-size:12px;font-variant-numeric:tabular-nums;color:var(--map-muted);}
+.river-measure>b {font-size:14px;color:#285647;font-weight:670;}
+.river-measure>span {color:#9caaa9;margin-inline:2px;}
+.river-measure>button {margin-left:4px;}
+.river-camera {display:inline-flex;align-items:center;color:var(--map-muted);}
+.river-pan-menu{position:relative;margin-right:3px;}
+.river-pan-menu summary{list-style:none;cursor:pointer;font-size:11px;padding:6px 4px;line-height:20px;border-radius:4px;}
+.river-pan-menu summary::-webkit-details-marker{display:none;}
+.river-pan-menu summary:hover,.river-pan-menu[open] summary{background:#eaf0ef;color:var(--map-ink);}
+.river-pan-menu>div{position:absolute;z-index:6;bottom:100%;right:-36px;display:flex;padding:3px;border:1px solid var(--map-line);border-radius:6px;background:#fff;box-shadow:0 3px 9px #193d381a;}
+.river-pan-menu:not([open])>div{display:none;}
+.flow-page .river-camera button,.flow-page .river-pop>header button {min-height:32px;width:32px;padding:5px;border:0;border-radius:5px;background:transparent;color:var(--map-ink);}
+.flow-page .river-camera button:hover,.flow-page .river-pop>header button:hover {background:#eaf0ef;}
+.river-camera output {min-width:37px;text-align:center;font-size:11px;font-variant-numeric:tabular-nums;}
+.flow-page .river-camera [data-river-fit] {border-left:1px solid var(--map-line);margin-left:4px;border-radius:0;}
+.river-key {font-size:11px;color:#5a6975;padding:7px 5px 0;gap:3px 14px;}
+.river-pop {position:absolute;z-index:5;inset:8px 8px auto auto;display:flex;flex-direction:column;width:min(320px,calc(100% - 16px));max-height:calc(100% - 16px);border:1px solid #b5c5c1;border-radius:9px;background:#fff;box-shadow:0 7px 25px #193d3826;cursor:auto;user-select:text;touch-action:pan-y;}
+.river-pop>header,.river-pop-pages {display:flex;justify-content:space-between;align-items:center;gap:8px;padding:8px 12px;}
+.river-pop>header {border-bottom:1px solid var(--map-line);}
+.river-pop header small,.river-pop-pages small,.river-pop li small {color:var(--map-muted);font-size:11px;}
+.flow-page .river-pop header h3 {font-size:16px;color:var(--map-ink);}
+.river-pop ul {margin:0;list-style:none;overflow:auto;overscroll-behavior:contain;padding:4px;}
+.flow-page .river-pop li button {width:100%;min-height:41px;justify-content:flex-start;text-align:left;gap:9px;padding:3px 6px;border:0;}
+.flow-page .river-pop li button:hover {background:#eef3ef;}
+.river-pop li button>span:last-child {display:grid;min-width:0;}
+.river-pop li b,.river-pop li small {max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.river-pop li b {font-size:13px;font-weight:590;color:var(--map-ink);}
+.river-pop-pages {border-top:1px solid var(--map-line);padding:3px 6px;}
+.flow-page .river-pop-pages button {min-height:30px;padding:3px 6px;font-size:12px;color:#405b85;}
+@container (max-width:560px){
+ .river-bar {padding:12px 10px 6px;gap:7px;}.river-context {padding:5px 11px 9px;}.river-legend {gap:5px 9px;}
+ .river-heading>i {width:29px;height:29px;}.river-heading {gap:6px;}.flow-page .river-heading h2{font-size:16px;}.river-heading>div>span{display:none;}
+ .flow-page .river-period button {padding:3px 7px;}.river-foot {padding:5px 7px;gap:3px;}.river-key{font-size:10px;}
+ .river-stage{height:clamp(295px,44vh,405px);}
+}
+@media (forced-colors:active){.river-water path{stroke:CanvasText;}.river-node-caption,.river-empty{background:Canvas;color:CanvasText;}.river-legend i{background:CanvasText;}.flow-page .river-node{border:2px solid ButtonText;}}

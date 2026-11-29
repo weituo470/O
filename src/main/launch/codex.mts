@@ -212,7 +212,7 @@ try {
   exit 0
 }
 `;
-  return ['-w', 'new', 'new-tab', '--title', 'ALL / Codex / resume', '--suppressApplicationTitle',
+  return ['-w', 'new', 'new-tab', '--title', 'O / Codex / resume', '--suppressApplicationTitle',
     powershell, '-NoLogo', '-NoProfile', '-EncodedCommand', Buffer.from(runner, 'utf16le').toString('base64')];
 }
 

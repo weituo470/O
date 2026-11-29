@@ -20,7 +20,7 @@ const q=s=>'document.querySelector('+JSON.stringify(s)+')';
 const file=fileURLToPath(import.meta.url);
 if(!process.versions.electron){
   const {test}=await import('node:test'),{default:electron}=await import('electron');
-  test('Electron: model-free local rules, agent inbox enrollment, real card delivery, blind human rating and removal',
+  test('Electron: model-free rules, inbox delivery, sourced default score, optional human rating and separate acceptance',
     {skip:process.platform!=='win32'},()=>{
     const base=fileURLToPath(new URL('../.local/qa/',import.meta.url));mkdirSync(base,{recursive:true});
     const dir=mkdtempSync(join(realpathSync(base),'settlement-fixture-')),home=join(dir,'home'),data=join(dir,'userData');
@@ -43,13 +43,22 @@ if(!process.versions.electron){
   const {app}=await import('electron');
   async function run(){
     const {configureDesktop,startDesktop}=await import('../dist/desktop/main/desktop.mjs');
+    const {grokCacheFileName}=await import('../dist/desktop/main/sources/grokbot.mjs');
     const dir=process.env.ALL_SETTLEMENT_QA_ROOT,home=join(dir,'home'),policyFile=join(home,'.codex','AGENTS.md');
     assert.equal(home,process.env.USERPROFILE);assert.equal(home,process.env.HOME);
     configureDesktop(join(dir,'userData'));
     app.on('browser-window-created',(_,w)=>{w.show=()=>{};w.focus=()=>{};w.webContents.setBackgroundThrottling(false);});
     const fixtureCalls=[],copies=[];
+    const grokRoot=join(dir,'synthetic-grok'),grokCache=join(grokRoot,'sand-client-persistence');
+    mkdirSync(grokCache,{recursive:true});
+    const grokPut=(key,version,value)=>writeFileSync(join(grokCache,grokCacheFileName('sand.client.slice.'+key)),JSON.stringify({schemaVersion:version,value}));
+    grokPut('client-meta.account-slot',1,'owner-fixture');
+    const own='account.owner-fixture.',bot='synthetic-bot',thread='root-chat';
+    const rosterRows=[{id:bot,name:'O 评分测试',origin:'user',visibility:'owner',viewerIsOwner:true,isGroup:false,memberIds:[],viewerSessionId:thread},
+      {id:'group',name:'合成群聊',origin:'user',visibility:'owner',viewerIsOwner:true,isGroup:true,memberIds:[],viewerSessionId:'group-chat'}];
+    grokPut(own+'roster.last-roster',4,{rows:rosterRows});
     const port={register(){return false;},unregister(){}};
-    const {win}=await startDesktop({sources:[],policyHome:home,show:false,shortcutPort:port,stewardShortcutPort:port,io:{writeClipboard:s=>copies.push(s)},
+    const {win}=await startDesktop({sources:[{provider:'grokbot',profile:'test',root:grokRoot}],policyHome:home,show:false,shortcutPort:port,stewardShortcutPort:port,io:{writeClipboard:s=>copies.push(s)},
       stewardModels:{options:[],defaultModel:null,catalogNote:'隔离目录。'},stewardEngine:async b=>{
         fixtureCalls.push([b.question,b.settlementRule]);return {reply:b.question.includes('纯测试的表格')?'合成产物完成。\n\n'+card.replace(task,b.question.includes('再次')?'fixture-disabled':'fixture-steward'):'普通问候，不出卡。',sessionKey:null};
       }});
@@ -102,14 +111,18 @@ if(!process.versions.electron){
     await change('.receipt-import select','grokbot');await change('.receipt-import input',session);await change('.receipt-import textarea',card);
     await click('.receipt-import button');await until(()=>has(article),'received card');
     const before=await getText(article);assert.match(before,/Grok Bot.*手工导入/);assert.ok(before.includes(evidence)&&before.includes('130'));
-    assert.ok(!before.includes(reason)&&!before.includes('91/100'),'self assessment not visible before review');
-    assert.equal((await rpc({op:'status'})).cards[0].humanScore,null);
+    assert.ok(before.includes(reason)&&before.includes('91/100')&&before.includes('默认同自评（非人工评价）'),'score and its default source are visible without a human action');
+    const defaultCard=(await rpc({op:'status'})).cards[0];
+    assert.equal(defaultCard.humanScore,null);assert.equal(defaultCard.effectiveScore,91);assert.equal(defaultCard.status,'delivered');
+    const stats=()=>getText('.receipt-score-stats');
+    assert.match(await stats(),/默认计分 1 张 · 你已评分 0 张/);assert.ok(!(await stats()).includes('人工均值'));
     await clickText('.app-nav button','主线');
-    await until(async()=>await has('.receipt-badge')&&(await getText('.receipt-badge')).includes('待评分 1'),'pending badge visible from a different workspace page',18000);
-    await click('.receipt-badge');await until(()=>has(article),'badge opens the card, not policy settings');
-    assert.ok(await js(q('.receipt-tabs button:nth-child(2)')+'.getAttribute("aria-pressed")==="true"'));
-    await until(()=>js(q('.receipt-filter button:last-child')+'?.getAttribute("aria-pressed")==="true"'),'badge opens pending only');
-    // Capture an actual compact card before the human rates. Collapse the
+    await until(()=>has('[data-testid="flow-page"]'),'go to main workspace');
+    assert.ok(!(await has('.receipt-badge')),'a default score does not create a rating reminder');
+    await click('.more-nav > summary');await clickText('.more-menu button','任务结算卡');
+    await until(()=>has(policies),'settlement menu remains available');await click('.receipt-tabs button:nth-child(2)');
+    await clickText('.receipt-filter button','只看默认评分');await until(()=>has(article),'filter reaches default scores');
+    // Capture an actual compact card showing the fallback. Collapse the
     // steward using its normal control so the live workspace remains visible.
     if(await js(q('.steward-entry')+'.getAttribute("aria-expanded")==="true"'))await click('.steward-entry');
     win.setContentSize(580,810);
@@ -117,13 +130,20 @@ if(!process.versions.electron){
     await js(q(article)+'.scrollIntoView({block:"center",behavior:"instant"})');
     assert.ok(await js('document.documentElement.scrollWidth<=innerWidth+2'),'no horizontal page overflow');
     await shot('settlement-card-narrow');
-    await clickText(article+' [aria-label="一键评分"] button','60 · 需要返工');
-    await until(async()=>!(await has(article))&&(await getText('.receipt-page')).includes('没有待评分的交付'),'reviewed task removed from pending queue');
-    await until(async()=>!(await has('.receipt-badge')),'badge is cleared after review',18000);
+    await click(article+' .receipt-rating > summary');
+    assert.equal(await js(q(article+' input')+'.value'),'','default is never prefilled as human feedback');
+    assert.equal(await js(q(article+' select')+'.value'),'','do not silently change acceptance');
+    await change(article+' input','0');await click(article+' button[type=submit]');
+    await until(async()=>!(await has(article))&&(await getText('.receipt-page')).includes('没有使用默认评分的交付'),'manually rated task removed from default filter');
     win.setContentSize(1380,900);
-    await clickText('.receipt-filter button','全部交付');await until(async()=>(await getText(article)).includes('你的评分：60/100'),'rated task remains in full history');
-    await change(article+' input','0');await change(article+' select','rework');await click(article+' button[type=submit]');
-    await until(async()=>(await getText(article)).includes('你的评分：0/100'),'0/100 is real feedback');
+    await clickText('.receipt-filter button','全部交付');await until(async()=>(await getText(article+' .receipt-scores')).includes('0/100'),'0/100 is human feedback');
+    assert.match(await getText(article+' .receipt-scores'),/你已评分/);assert.match(await stats(),/人工均值 0\/100/);
+    assert.equal((await rpc({op:'status'})).cards[0].status,'delivered','rating alone did not change status');
+    await click(article+' .receipt-rating > summary');await change(article+' input','91');await change(article+' select','rework');await click(article+' button[type=submit]');
+    await until(async()=>(await getText(article+' .receipt-scores')).includes('91/100')&&(await getText(article)).includes('需返工'),'human may explicitly set the same score and request rework');
+    assert.ok((await getText(article+' .receipt-scores')).includes('你已评分'));assert.match(await stats(),/默认计分 0 张 · 你已评分 1 张/);
+    await change(article+' input','0');await click(article+' button[type=submit]');
+    await until(async()=>(await getText(article+' .receipt-scores')).includes('0/100'),'can revise human feedback to zero');
     const after=await getText(article);assert.ok(after.includes('91/100')&&after.includes(reason)&&after.includes('需返工'));
     if(!(await has('.receipt-import textarea')))await click(importSummary);
     await change('.receipt-import select','grokbot');await change('.receipt-import input',session);
@@ -167,7 +187,7 @@ if(!process.versions.electron){
     assert.ok((await rpc({op:'status'})).sources.every(s=>!s.enabled),'file or MCP delivery never enrolls chat-log readers');
     await js(q('.receipt-inboxes')+'.scrollIntoView({block:"start",behavior:"instant"})');await shot('settlement-inbox');
     await clickText(btn,'查看交付记录');const pushed='.receipt[data-task="'+pushTask+'"]';await until(()=>has(pushed),'direct inbox receipt');
-    assert.match(await getText(pushed),/Grok Bot · 专属收件箱投递/);assert.ok(!(await getText(pushed)).includes('91/100'));
+    assert.match(await getText(pushed),/Grok Bot · 专属收件箱投递/);assert.ok((await getText(pushed)).includes('91/100')&&(await getText(pushed)).includes('默认同自评'));
     assert.equal((await rpc({op:'status'})).cards.find(c=>c.taskKey===pushTask).humanScore,null);
     await click('.receipt-tabs button:first-child');await until(()=>has(sel),'configure desktop connector');await change(sel,'claude');
     await until(()=>has('[data-inbox=claude]'),'Claude selected');await clickText(btn,'开启此收件箱');
@@ -196,11 +216,40 @@ if(!process.versions.electron){
     await until(()=>has(first),'latest card in first 100');assert.ok(!(await has(old)));
     await clickText('.receipt-pager button','下一页');await until(()=>has(old),'older than newest 100 is still accessible');
     assert.ok(!(await has(first)));await clickText('.receipt-pager button','上一页');await until(()=>has(first),'previous page reopens');
-    await clickText('.receipt-filter button','只看待评分');await until(()=>has(old),'old pending task visible without paging');
+    await clickText('.receipt-filter button','只看默认评分');await until(()=>has(old),'old default-scored task visible without paging');
     assert.ok(!(await has(first)));
-    await clickText(old+' [aria-label="一键评分"] button','100 · 直接可用');await until(async()=>!(await has(old)),'old rated task removed from pending queue');
+    await click(old+' .receipt-rating > summary');await clickText(old+' [aria-label="一键评分"] button','100 · 直接可用');await until(async()=>!(await has(old)),'manually rated task leaves the default filter');
     const latest=await rpc({op:'status'});assert.ok(latest.page.pendingOnly);assert.equal(latest.page.total,2);assert.equal(latest.total,104);
-    assert.equal(fixtureCalls.length,3,'connector checks, pushes and blind review do not ask models');
+    assert.equal(fixtureCalls.length,3,'connector checks, pushes and scoring do not ask models');
+    await clickText('.receipt-filter button','全部交付');
+    assert.equal((await rpc({op:'status'})).grokAuto.enabled,false,'title source and push inbox do not enable original-chat ratings');
+    const grokBox='.receipt-grok-auto';
+    await clickText(grokBox+' button','选择私人 Bot');
+    await until(()=>has(grokBox+' select'),'only opted-in roster exposed');
+    assert.deepEqual(await js('[...document.querySelector(".receipt-grok-auto select").options].map(x=>x.value)'),['',bot]);
+    await change(grokBox+' select',bot);await clickText(grokBox+' button','只采集之后的新消息');
+    await until(async()=>(await rpc({op:'status'})).grokAuto.enabled,'future-only permission stored');
+    const grant=(await rpc({op:'status'})).grokAuto;
+    // Keep the pilot card ahead of the predictive timestamps used by the pagination fixtures.
+    const ratingId='fixture-grok-live',at=Math.max(grant.since+1,start+150);
+    const testCard=card.replace(task,ratingId).replace('91/100','88/100');
+    grokPut(own+'transcript.replicas.'+bot,1,{sessionId:thread,persistedAt:at+5,acceptedSequenceHint:4,entries:[
+      {kind:'send-message',id:'old',seq:1,timestampMs:at-8000,message:{type:'text',content:testCard.replace(ratingId,'fixture-grok-before-grant')}},
+      {kind:'message',role:'user',id:'request',seq:2,timestampMs:at,content:'合成测试'},
+      {kind:'send-message',id:'delivery',seq:3,timestampMs:at+2,message:{type:'text',content:testCard}},
+      {kind:'message',role:'user',id:'rating',seq:4,timestampMs:at+4,content:'我给你90分，按你的方案执行'},
+    ]});
+    await clickText('.receipt-actions button','检查新结算卡');
+    const gcard='.receipt[data-task="'+ratingId+'"]';
+    await until(async()=> (await getText(gcard)).includes('人工评分 · 来自 Grok Bot 原会话'),'real renderer shows original-chat score');
+    const g=(await rpc({op:'status'})).cards.find(c=>c.taskKey===ratingId);
+    assert.deepEqual([g.selfScore,g.humanScore,g.effectiveScore,g.status,g.revision],[88,90,90,'delivered',1]);
+    assert.ok(!(await rpc({op:'status'})).cards.some(c=>c.taskKey==='fixture-grok-before-grant'));
+    await js(q(gcard)+'.scrollIntoView({block:"center",behavior:"instant"})');await shot('settlement-grok-rating');
+    await click(gcard+' .receipt-rating summary');await clickText(gcard+' button','撤销原会话评分');
+    await until(async()=> (await getText(gcard)).includes('默认同自评'),'undo restores only default');
+    await clickText(grokBox+' button','停止自动收集');
+    await until(async()=>!(await rpc({op:'status'})).grokAuto.enabled,'stop retains existing card');
     app.quit();
   }
   void run().catch(e=>{console.error(e);app.exit(1);});

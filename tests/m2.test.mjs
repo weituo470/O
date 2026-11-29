@@ -36,7 +36,7 @@ test('A07: persistent file projections, append/new session, dedup and cold recov
   const io = { ...localIO, read(path, limit) { reads.push(path); return localIO.read(path, limit); } };
   try {
     assert.equal(db.prepare("SELECT value FROM workspace_meta WHERE key='kept'").get().value, 'm0-value');
-    assert.equal(db.prepare('PRAGMA user_version').get().user_version, 6);
+    assert.equal(db.prepare('PRAGMA user_version').get().user_version, 8);
     assert.equal(scanIntoIndex(db, f.configs, { io }).observedSessions, 6);
     assert.equal(rowCount(db), 6);
     const original = snapshot(db);

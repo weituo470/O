@@ -4,7 +4,7 @@ param()
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
-if (-not $IsWindows) { throw 'ALL local release installation requires Windows.' }
+if (-not $IsWindows) { throw 'O local release installation requires Windows.' }
 
 function Get-PlainEntry([string]$Path, [bool]$Directory) {
     $item = Get-Item -LiteralPath $Path -Force
@@ -33,9 +33,9 @@ function Get-ChildPath([string]$Parent, [string]$Child) {
 }
 
 function Assert-InstalledPayload([string]$VersionDir, [string]$Version) {
-    $file = Get-PlainEntry (Join-Path $VersionDir 'ALL.exe') $false
+    $file = Get-PlainEntry (Join-Path $VersionDir 'O.exe') $false
     $manifest = Get-Content -LiteralPath (Join-Path $VersionDir 'resources/app/package.json') -Raw | ConvertFrom-Json
-    if ($manifest.name -ne 'all-desktop' -or $manifest.productName -ne 'ALL' -or $manifest.version -ne $Version) {
+    if ($manifest.name -ne 'o-desktop' -or $manifest.productName -ne 'O' -or $manifest.version -ne $Version) {
         throw 'The installed application manifest does not match the release.'
     }
     foreach ($mainFile in @('resources/app/dist/desktop/main/index.mjs','resources/app/dist/renderer/index.html','resources.pak')) {
@@ -47,10 +47,10 @@ function Assert-InstalledPayload([string]$VersionDir, [string]$Version) {
 $releaseDir = Join-Path (Split-Path -Parent $PSScriptRoot) 'release'
 [void](Get-PlainEntry $releaseDir $true)
 $m = Get-Content -LiteralPath (Join-Path $releaseDir 'LATEST.json') -Raw | ConvertFrom-Json
-$shape = [regex]::Match($m.name, '^ALL-(?<v>[0-9]+\.[0-9]+\.[0-9]+)-win-(?<arch>x64|arm64)-[a-f0-9]{10}$')
+$shape = [regex]::Match($m.name, '^O-(?<v>[0-9]+\.[0-9]+\.[0-9]+)-win-(?<arch>x64|arm64)-[a-f0-9]{10}$')
 if (-not $shape.Success -or $m.sha256 -notmatch '^[a-f0-9]{64}$' -or
     $m.version -ne $shape.Groups['v'].Value -or $m.architecture -ne $shape.Groups['arch'].Value) {
-    throw 'Invalid ALL release manifest.'
+    throw 'Invalid O release manifest.'
 }
 if ($m.architecture -ne [Runtime.InteropServices.RuntimeInformation]::OSArchitecture.ToString().ToLowerInvariant()) {
     throw 'The release architecture does not match this Windows installation.'
@@ -61,13 +61,13 @@ $local = [Environment]::GetFolderPath('LocalApplicationData')
 if (-not $desktop -or -not $local -or -not (Test-Path -LiteralPath $desktop -PathType Container)) {
     throw 'Could not resolve the current user Desktop or LocalAppData.'
 }
-$tracked = 'ALL - managed local release'
-$linkPath = Join-Path $desktop 'ALL.lnk'
+$tracked = 'O - managed local release'
+$linkPath = Join-Path $desktop 'O.lnk'
 $shell = New-Object -ComObject WScript.Shell
 if (Test-Path -LiteralPath $linkPath) {
     [void](Get-PlainEntry $linkPath $false)
     if ($shell.CreateShortcut($linkPath).Description -cne $tracked) {
-        throw 'An unmanaged ALL.lnk already exists; leaving it unchanged.'
+        throw 'An unmanaged O.lnk already exists; leaving it unchanged.'
     }
 }
 
@@ -86,8 +86,8 @@ try {
     $versionDir = Get-ChildPath $versions $m.name
     $archive = [IO.Compression.ZipArchive]::new($stream, [IO.Compression.ZipArchiveMode]::Read, $true)
     try {
-        $binary = $archive.GetEntry($m.name + '/ALL.exe')
-        if (-not $binary -or $binary.Length -le 0) { throw 'ALL.exe is missing from the release archive.' }
+        $binary = $archive.GetEntry($m.name + '/O.exe')
+        if (-not $binary -or $binary.Length -le 0) { throw 'O.exe is missing from the release archive.' }
         $binaryStream = $binary.Open()
         try { $exeHash = (Get-FileHash -InputStream $binaryStream -Algorithm SHA256).Hash }
         finally { $binaryStream.Dispose() }
@@ -99,7 +99,7 @@ try {
             if ($receipt.sha256 -ine $m.sha256) { throw 'Existing version has a different release checksum.' }
             $installed = Assert-InstalledPayload $versionDir $m.version
             if ((Get-FileHash -LiteralPath $installed -Algorithm SHA256).Hash -ine $exeHash) {
-                throw 'Existing ALL.exe does not match the release.'
+                throw 'Existing O.exe does not match the release.'
             }
         } else {
             $stage = Get-ChildPath $versions ('_staging-' + [Guid]::NewGuid().ToString('N'))
@@ -135,7 +135,7 @@ try {
             }
             $candidate = Assert-InstalledPayload $stage $m.version
             if ((Get-FileHash -LiteralPath $candidate -Algorithm SHA256).Hash -ine $exeHash) {
-                throw 'Staged ALL.exe failed verification.'
+                throw 'Staged O.exe failed verification.'
             }
             [pscustomobject]@{ name=$m.name; version=$m.version; sha256=$m.sha256; exeSha256=$exeHash } |
                 ConvertTo-Json | Set-Content -LiteralPath (Join-Path $stage 'all-release.json') -Encoding utf8
@@ -164,5 +164,28 @@ try {
 } finally { $stream.Dispose() }
 
 if ($ready) {
+    # Retire only the old shortcut that this installer actually managed. Keep
+    # the executable, bridges and existing user-data location for compatibility.
+    $legacyLink = Join-Path $desktop 'ALL.lnk'
+    try {
+        if (Test-Path -LiteralPath $legacyLink) {
+            $null = Get-PlainEntry $legacyLink $false
+            $legacy = $shell.CreateShortcut($legacyLink)
+            $legacyTarget = [IO.Path]::GetFullPath($legacy.TargetPath)
+            $legacyRelease = Split-Path -Parent $legacyTarget
+            if ($legacy.Description -ceq 'ALL - managed local release' -and $legacy.Arguments -ceq '' -and
+                (Split-Path -Parent $legacyRelease) -ieq $versions -and
+                (Split-Path -Leaf $legacyRelease) -match '^ALL-\d+\.\d+\.\d+-win-(x64|arm64)-[a-f0-9]{10}$' -and
+                (Split-Path -Leaf $legacyTarget) -ieq 'ALL.exe') {
+                $keep = New-PlainDirectory (Join-Path $program 'shortcut-backups')
+                $retired = Get-ChildPath $keep ('ALL-' + [Guid]::NewGuid().ToString('N') + '.lnk')
+                Move-Item -LiteralPath $legacyLink -Destination $retired
+            }
+        }
+    } catch { Write-Warning 'The old ALL shortcut could not be archived safely; it was not removed.' }
+    try {
+        $renderer=Join-Path (Split-Path -Parent $installed) 'resources/app/dist/renderer'
+        & (Join-Path $PSScriptRoot 'provider-marks.ps1') -Renderer $renderer | Out-Null
+    } catch { Write-Warning 'Optional local app icons unavailable. O uses provider abbreviations.' }
     [pscustomobject]@{ Version=$m.version; Release=$m.name; Executable=$installed; Shortcut=$linkPath; Sha256=$m.sha256 }
 }

@@ -8,6 +8,7 @@ export const HAND_REQUESTED = 'all:hand-requested';
 export const REVIEW_CHANNEL = 'all:review';
 export const SOURCES_CHANNEL = 'all:sources-permission';
 export const FLOW_CHANNEL = 'all:flow';
+export const RETURN_SUGGESTIONS_CHANNEL = 'all:return-suggestions';
 export const FLOW_CONTINUE_CHANNEL = 'all:continue-session';
 export const FLOW_TRACK_CHANNEL = 'all:set-flow-track';
 export const STEWARD_CHANNEL = 'all:steward';
@@ -18,12 +19,13 @@ export type StewardSuggestion = { title: string; provider: Provider };
 export const STEWARD_EFFORTS=['none','minimal','low','medium','high','xhigh','max','ultra'] as const;
 export type StewardEffort = typeof STEWARD_EFFORTS[number];
 export function isStewardEffort(value:unknown):value is StewardEffort{return STEWARD_EFFORTS.some(e=>e===value);}
-export type StewardOrigin = { kind:'local' } | { kind:'codex'; requested?:string; reported?:string; requestedEffort?:StewardEffort };
+export type StewardOrigin = { kind:'local' } | { kind:'codex'; requested?:string; reported?:string; requestedEffort?:StewardEffort }
+  | {kind:'api'; provider:import('./steward-api.js').ApiProvider; requested:string; reported?:string; requestedEffort?:StewardEffort};
 export type StewardModelCatalog = { defaultModel:string|null; options:{id:string;label:string;efforts?:StewardEffort[];defaultEffort?:StewardEffort|null}[]; catalogNote:string };
 export type StewardModelState = StewardModelCatalog & { selected:string|null; effort:StewardEffort|null };
 export type StewardDelivery='waiting'|'answered'|'failed'|'interrupted';
 export type StewardMessage = { id: number; role: 'user' | 'assistant'; text: string; suggestion?: StewardSuggestion; suggestions?:StewardSuggestion[]; origin?:StewardOrigin;
-  delivery?:StewardDelivery; sendToken?:string };
+  delivery?:StewardDelivery; sendToken?:string; attachments?:import('./chat-media.js').ChatAttachmentPreview[] };
 export type StewardProfile = { address: string; about: string; share: boolean };
 export const personFacets=['background','strength','goal','longGoal','preference'] as const;
 export type PersonFacet=typeof personFacets[number];
@@ -36,9 +38,10 @@ export type CoverageRow={provider:Provider|'steward';total:number;unread:number;
 export type LocalLearning={enabled:boolean;running:boolean;total:number;unread:number;done:number;partial:number;excluded:number;failed:number;statements:number;candidates:number;updatedAt:number|null;error:string|null;permitted:string[];providers:CoverageRow[];gaps:{provider:Provider|'steward';reason:string;count:number}[]};
 export type Followup={id:number;project:string;facet:string;question:string;reason:string;askedAt:number;mode?:'portrait';choices?:{label:string;answer:string}[]};
 export type StewardLayout={focus:boolean;share:number};
-export type StewardState = { nickname: string; model:StewardModelState; profile: StewardProfile; personCard?:PersonCard; projectContext: boolean; pending: boolean; shortcut: boolean; demo: boolean; messages: StewardMessage[]; memory:{pending:number;confirmed:number;share:boolean}; memoryPage?:MemoryPage; memoryNotice?:string; sendNotice?:string; learning:LocalLearning; registry:{projects:number;docs:number;skipped:number}; sourceCoverage:{provider:Provider;available:boolean;files:number;skipped:number;failed:number}[]; inquiry:Followup|null; askEnabled:boolean; portraitTask?:{active:boolean;answered:number;limit:number};portraitOpened?:boolean };
+export type StewardState = { handoffUpdated?:boolean; nickname: string; model:StewardModelState; api?:import('./steward-api.js').ApiSettings; apiNotice?:string; profile: StewardProfile; personCard?:PersonCard; projectContext: boolean; pending: boolean; shortcut: boolean; demo: boolean; messages: StewardMessage[]; memory:{pending:number;confirmed:number;share:boolean}; memoryPage?:MemoryPage; memoryNotice?:string; sendNotice?:string; learning:LocalLearning; registry:{projects:number;docs:number;skipped:number}; sourceCoverage:{provider:Provider;available:boolean;files:number;skipped:number;failed:number}[]; inquiry:Followup|null; askEnabled:boolean; portraitTask?:{active:boolean;answered:number;limit:number};portraitOpened?:boolean };
 export type StewardCommand =
   | { op: 'state' | 'hide' }
+  | { op:'local-report';report:'handoff'|'scope' }
   | { op: 'project-context'; enabled: boolean }
   | { op: 'rename'; nickname: string }
   | { op: 'profile'; profile: StewardProfile; expected?:StewardProfile }
@@ -54,7 +57,10 @@ export type StewardCommand =
   | { op:'respond-inquiry';id:number;action:'answer'|'skip'|'never';text?:string }
   | { op: 'dock'; collapsed: boolean }
   | ({op:'layout'} & StewardLayout)
-  | { op: 'send'; text: string; sendToken?:string }
+  | import('./steward-api.js').ApiCommand
+  | { op: 'send'; text: string; sendToken?:string; destination?:import('./steward-api.js').ModelDestination; attachments?:import('./chat-media.js').ChatAttachment[] }
+  | { op: 'stop' }
+  | { op: 'copy-chat-text'; text:string }
   | { op: 'continue'; id: number; index?:number };
 
 export const SHORTCUTS = ['Ctrl+Alt+Space', 'Ctrl+Alt+J', 'Ctrl+Shift+Space'] as const;
@@ -69,12 +75,13 @@ export type SourcePermission = { provider: Provider; directory: string };
 export type SourceDraft = SourcePermission & { token: string };
 export type SourceCommand =
   | { op: 'list' }
+  | { op: 'set-tray-refresh'; enabled: boolean }
   | { op: 'discover-defaults' }
   | { op: 'prepare-default'; provider: Provider }
   | { op: 'dsh-bridge'; mode: 'Install' | 'Remove' }
   | { op: 'pick' | 'disable' | 'cancel'; provider: Provider }
   | { op: 'enable'; provider: Provider; token: string };
-export type SourcePermissionsResult = { enabled: SourcePermission[]; draft: SourceDraft | null; defaults?: SourcePermission[]; bridgeNote?: string };
+export type SourcePermissionsResult = { enabled: SourcePermission[]; draft: SourceDraft | null; defaults?: SourcePermission[]; bridgeNote?: string; trayRefresh?: boolean };
 export type SourceStatus = {
   provider: Provider;
   profile: string;
@@ -107,11 +114,13 @@ export const TRACK_NAMES: Record<Track, string> = {
 export type FlowLaneId = Track | 'unassigned';
 export type FlowSession = IndexedSession & {
   id: string;
+  /** Every established membership; an empty list has no assigned main line. */
+  tracks: Track[];
   reason: 'bound' | 'cwd' | 'name' | 'semantic' | 'manual' | 'unassigned' | 'conflict';
   corrected: boolean;
 };
 export type FlowProject = {
-  id: string; name: string; itemId: string | null; intent: string; progress: string;
+  id: string; canonicalId?: string; name: string; itemId: string | null; intent: string; progress: string;
   takeover: SessionRef | null; sessions: FlowSession[];
 };
 export type FlowSnapshot = { lanes: { id: FlowLaneId; projects: FlowProject[] }[] };
@@ -119,10 +128,14 @@ export type ItemFields = {
   name: string;
   intent: string;
   progress: string;
+  nextStep?: string;
+  blocker?: string;
   tracks: Track[];
 };
 export type ItemSession = IndexedSession & { inactive: boolean };
 export type WorkItem = ItemFields & {
+  nextStep: string;
+  blocker: string;
   id: string;
   updatedAt: number;
   takeover: SessionRef | null;
@@ -185,6 +198,7 @@ export type WorkspaceStatus = {
 };
 
 export type DesktopBridge = {
+  dispatch:(command:import('./delegation.js').DispatchCommand)=>Promise<import('./delegation.js').DispatchState|import('./delegation.js').FolderChoice>;
   settlements:(command:import('./settlements.js').SettlementCommand)=>Promise<import('./settlements.js').SettlementPageState>;
   getWorkspaceStatus: () => Promise<WorkspaceStatus>;
   refreshDirectory: () => Promise<WorkspaceStatus>;
@@ -196,8 +210,9 @@ export type DesktopBridge = {
   onHandRequested: (listener: () => void) => () => void;
   sourcePermissions: (command: SourceCommand) => Promise<SourcePermissionsResult>;
   flow: () => Promise<FlowSnapshot>;
+  returnSuggestions: (command:import('./return-suggestions.js').ReturnSuggestionsCommand)=>Promise<import('./return-suggestions.js').ReturnSuggestionsState>;
   continueSession: (ref: SessionRef, action: ContinuationAction) => Promise<ContinuationResult>;
-  setFlowTrack: (ref: SessionRef, track: FlowLaneId | null) => Promise<FlowSnapshot>;
+  setFlowTrack: (ref: SessionRef, track: FlowLaneId | Track[] | null) => Promise<FlowSnapshot>;
   steward: (command: StewardCommand) => Promise<StewardState | ContinuationResult>;
   onStewardFocus: (listener: () => void) => () => void;
   onStewardChanged: (listener: () => void) => () => void;

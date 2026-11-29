@@ -26,6 +26,8 @@ function fields(value: unknown): ItemFields {
     name: text(input.name, 120, true),
     intent: text(input.intent, 4000),
     progress: text(input.progress, 4000),
+    ...(Object.hasOwn(input,'nextStep') ? {nextStep:text(input.nextStep,4000)} : {}),
+    ...(Object.hasOwn(input,'blocker') ? {blocker:text(input.blocker,4000)} : {}),
     tracks: [...new Set(input.tracks.map(track))],
   };
 }
@@ -99,6 +101,8 @@ export class ItemStore {
       name: String(row.name),
       intent: String(row.intent),
       progress: String(row.confirmed_progress),
+      nextStep: String(row.next_step),
+      blocker: String(row.blocker),
       updatedAt: Number(row.updated_at),
       atHand: row.at_hand === 1,
       closed: row.closed === 1,
@@ -160,11 +164,11 @@ export class ItemStore {
         case 'update': {
           const f = fields(raw.fields);
           if (raw.op === 'create') {
-            this.db.prepare('INSERT INTO work_item(id,name,search_name,intent,confirmed_progress,updated_at) VALUES (?,?,?,?,?,?)').run(
-              itemId, f.name, normalizeTitle(f.name), f.intent, f.progress, Date.now());
+            this.db.prepare('INSERT INTO work_item(id,name,search_name,intent,confirmed_progress,next_step,blocker,updated_at) VALUES (?,?,?,?,?,?,?,?)').run(
+              itemId, f.name, normalizeTitle(f.name), f.intent, f.progress, f.nextStep??'',f.blocker??'',Date.now());
           } else {
-            this.db.prepare('UPDATE work_item SET name=?,search_name=?,intent=?,confirmed_progress=? WHERE id=?')
-              .run(f.name, normalizeTitle(f.name), f.intent, f.progress, itemId);
+            this.db.prepare('UPDATE work_item SET name=?,search_name=?,intent=?,confirmed_progress=?,next_step=COALESCE(?,next_step),blocker=COALESCE(?,blocker) WHERE id=?')
+              .run(f.name, normalizeTitle(f.name), f.intent, f.progress, f.nextStep??null,f.blocker??null,itemId);
             this.db.prepare('DELETE FROM work_item_track WHERE item_id=?').run(itemId);
           }
           const insert = this.db.prepare('INSERT INTO work_item_track VALUES (?,?)');

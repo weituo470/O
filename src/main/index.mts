@@ -6,7 +6,7 @@ import { spawn } from 'node:child_process';
 import type { SourceConfig } from './sources/contracts.mjs';
 
 async function main() {
-  app.setName('ALL');
+  app.setName('O');
   const bundledDemo = join(app.getAppPath(), 'demo');
   const guided = process.argv.includes('--guided-demo');
   const requestedDemo = guided || process.argv.includes('--demo');
@@ -17,7 +17,9 @@ async function main() {
     { provider: 'dsh', profile: 'demo', root: join(bundledDemo, 'dsh') },
     { provider: 'grokbot', profile: 'demo', root: join(bundledDemo, 'grokbot') },
   ] : undefined;
-  configureDesktop(process.env.ALL_DATA_DIR || (demo ? app.getPath('userData') + '-Demo' : app.getPath('userData')));
+  // The old folder is a data identity, not a brand. Resolve it only when the
+  // caller has not supplied an isolated profile (whose KnownFolder may not exist).
+  configureDesktop(process.env.ALL_DATA_DIR || join(app.getPath('appData'),demo?'ALL-Demo':'ALL'));
   if (!app.requestSingleInstanceLock()) {
     app.quit();
     return;
@@ -43,6 +45,6 @@ async function main() {
 }
 
 void main().catch(() => {
-  dialog.showErrorBox('ALL', '无法打开本地工作区。请确认 ALL 的数据目录可写，然后重新启动。');
+  dialog.showErrorBox('O', '无法打开本地工作区。请确认数据目录可写，然后重新启动。');
   app.exit(1);
 });

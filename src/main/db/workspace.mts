@@ -6,7 +6,7 @@ export function openWorkspace(path: string) {
   try {
     db.exec('PRAGMA busy_timeout = 2000; PRAGMA foreign_keys = ON;');
     const version = Number(db.prepare('PRAGMA user_version').get()?.user_version);
-    if (version > 6) throw new Error('Workspace schema is newer than this ALL version');
+    if (version > 8) throw new Error('Workspace schema is newer than this O version');
     if (version === 0) {
       db.exec('PRAGMA journal_mode = WAL;');
       db.exec(`BEGIN IMMEDIATE;
@@ -156,6 +156,20 @@ export function openWorkspace(path: string) {
         ALTER TABLE approved_source_v6 RENAME TO approved_source;
         CREATE UNIQUE INDEX approved_one_per_provider ON approved_source(provider) WHERE enabled=1;
         PRAGMA user_version=6; COMMIT;`);
+    }
+    if(version<7){
+      // Keep the original primary lane to make existing single-lane corrections
+      // lossless and preserve every composite foreign key / approved forget.
+      db.exec(`BEGIN IMMEDIATE;
+        ALTER TABLE flow_track_override ADD COLUMN secondary_mask INTEGER NOT NULL DEFAULT 0
+          CHECK(secondary_mask BETWEEN 0 AND 7 AND (track != 'unassigned' OR secondary_mask=0));
+        PRAGMA user_version=7; COMMIT;`);
+    }
+    if(version<8){
+      db.exec(`BEGIN IMMEDIATE;
+        ALTER TABLE work_item ADD COLUMN next_step TEXT NOT NULL DEFAULT '';
+        ALTER TABLE work_item ADD COLUMN blocker TEXT NOT NULL DEFAULT '';
+        PRAGMA user_version=8; COMMIT;`);
     }
     db.prepare('INSERT OR IGNORE INTO workspace_meta VALUES (?,?)').run('forget-key', randomBytes(32).toString('hex'));
     db.exec('PRAGMA secure_delete = ON');

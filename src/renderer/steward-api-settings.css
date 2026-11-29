@@ -1,0 +1,32 @@
+.steward-api-settings {flex:1;max-height:none;overflow-y:auto;padding:18px clamp(12px,3.4vw,30px);}
+.steward-api-inner {max-width:720px;margin-inline:auto;}
+.steward-api-settings .steward-api-header {align-items:flex-start;}
+.steward-api-header button {flex:none;white-space:nowrap;}
+.steward-api-header h2 {margin:0;color:var(--ink);font-size:22px;line-height:1.25;}
+.steward-api-settings button {min-height:38px;}
+.steward-api-list {list-style:none;margin:14px 0;padding:0;border:1px solid var(--line);border-radius:9px;}
+.steward-api-list li {display:flex;justify-content:space-between;align-items:center;gap:8px 14px;flex-wrap:wrap;padding:9px 11px;}
+.steward-api-list li+li {border-top:1px solid var(--line);}
+.steward-api-list li>div:first-child {min-width:0;overflow-wrap:anywhere;}
+.steward-api-list small {display:block;color:var(--sub);margin-top:4px;line-height:1.35;}
+.steward-api-badge {margin-inline-start:7px;padding:2px 6px;background:#ede8f7;color:#493d7a;border-radius:5px;font-size:12px;}
+.steward-api-editor {margin:14px 0 0;}
+.steward-api-editor fieldset {border:1px solid var(--line);margin:0;padding:12px;border-radius:9px;min-width:0;}
+.steward-api-editor legend {font-weight:650;padding:0 6px;}
+.steward-api-editor input:not([type=checkbox]) {
+  width:100%;min-width:0;height:44px;border:1px solid #c7bed9;padding:5px 9px;border-radius:7px;color:#242235;background:#fcfbfd;font:inherit;
+}
+.steward-api-editor input[readonly] {color:var(--sub);background:#f2eff5;}
+.steward-api-wide {grid-column:1/-1;}
+.steward-api-checks {display:grid;gap:6px;margin-top:12px;}
+.steward-api-checks label {display:flex;align-items:baseline;gap:7px;margin:0;line-height:1.45;}
+.steward-api-checks input {accent-color:var(--violet);}
+.steward-api-actions {display:flex;flex-wrap:wrap;align-items:center;gap:6px;}
+.steward-api-editor-actions {margin-top:12px;}
+.steward-api-settings .steward-api-primary,.steward-api-settings button[type=submit] {background:var(--violet);border-color:var(--violet);color:white;}
+.steward-api-settings .steward-api-primary:hover:not(:disabled),.steward-api-settings button[type=submit]:hover:not(:disabled) {background:#413486;color:white;}
+.steward-api-settings .steward-api-status {color:#2a6149;}
+.steward-api-quiet,.steward-api-legacy {margin-top:10px;}
+.steward-api-legacy summary {padding:6px 0;color:var(--violet);cursor:pointer;font-size:14px;}
+.steward-api-destination {flex-basis:100%;overflow-wrap:anywhere;color:var(--sub);font-size:12px;line-height:1.4;}
+.steward-conversation[hidden],.steward-footer[hidden] {display:none;}

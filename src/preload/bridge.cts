@@ -18,6 +18,7 @@ const bridge: DesktopBridge = {
     return () => ipcRenderer.removeListener('all:hand-requested', event);
   },
   flow: () => ipcRenderer.invoke('all:flow'),
+  returnSuggestions: (command) => ipcRenderer.invoke('all:return-suggestions', command),
   continueSession: (ref, action) => ipcRenderer.invoke('all:continue-session', ref, action),
   setFlowTrack: (ref, track) => ipcRenderer.invoke('all:set-flow-track', ref, track),
   steward: (command) => ipcRenderer.invoke('all:steward', command),
@@ -32,5 +33,6 @@ const bridge: DesktopBridge = {
     return () => ipcRenderer.removeListener('all:steward-changed', event);
   },
   settlements:(command)=>ipcRenderer.invoke('all:task-settlements',command),
+  dispatch:(command)=>ipcRenderer.invoke('all:steward-dispatch',command),
 };
 contextBridge.exposeInMainWorld('allDesktop', bridge);

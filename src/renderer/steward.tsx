@@ -5,6 +5,13 @@ import type { PersonCard, PersonCardEdit, StewardProfile, StewardState, StewardO
 import './steward.css';
 import { StewardNotebook } from './steward-notebook';
 import { PersonCardView } from './person-card';
+import { StewardApiSettings } from './steward-api-settings';
+import { API_NAMES } from '../shared/steward-api';
+import { StewardDispatch, type DispatchDraft } from './steward-dispatch';
+import { dispatchIntent } from '../shared/delegation';
+import {CHAT_FILES_MAX,CHAT_IMAGES_TOTAL,CHAT_TEXT_TOTAL,type ChatAttachment} from '../shared/chat-media';
+import {acceptsChatFiles,ChatImagePreview,ChatMediaList,ClipIcon,readChatAttachment,ReplyText,
+  type ChatPhoto,type DraftChatAttachment} from './steward-media';
 
 function statusText(error: unknown) {
   const s=error instanceof Error?error.message:String(error);
@@ -30,12 +37,21 @@ function effortLabel(model:StewardModelState) {
 function responseSource(origin?:StewardOrigin) {
   if(!origin)return '历史回复 · 来源未记录';
   if(origin.kind==='local')return '本机回答 · 未调用模型';
+  if(origin.kind==='api')return API_NAMES[origin.provider]+' API · 请求 '+origin.requested+
+    (origin.reported?' · 接口回报 '+origin.reported:' · 接口未回报模型')+
+    (origin.requestedEffort?' · 思考：'+effortNames[origin.requestedEffort]:'');
   const source=origin.reported?'Codex 回报 · '+origin.reported+
     (origin.requested&&origin.requested!==origin.reported?'（请求：'+origin.requested+'）':''):
     origin.requested?'请求 '+origin.requested+' · 无模型回报':'Codex 订阅 · 具体模型未回报';
   return origin.requestedEffort?source+' · 请求思考强度：'+effortNames[origin.requestedEffort]+'（'+origin.requestedEffort+'）':source;
 }
 export function StewardPanel({embedded=false,visible=true,onCollapse}:{embedded?:boolean;visible?:boolean;onCollapse?:()=>void}) {
+  const [dispatchDraft,setDispatchDraft]=useState<DispatchDraft|null>(null);
+  const [files,setFiles]=useState<DraftChatAttachment[]>([]),[attaching,setAttaching]=useState(false),[dragging,setDragging]=useState(false);
+  const [photo,setPhoto]=useState<ChatPhoto|null>(null),[away,setAway]=useState(false);
+  const [copied,setCopied]=useState<number|null>(null),[stopSent,setStopSent]=useState(false);
+  const fileInput=useRef<HTMLInputElement>(null),loadingFiles=useRef(false),copyTimer=useRef<ReturnType<typeof setTimeout>|null>(null);
+  const draftFiles=useRef<DraftChatAttachment[]>([]),fileBatch=useRef(0);
   const [state,setState]=useState<StewardState|null>(null);
   const [draft,setDraft]=useState('');
   const [notebook,setNotebook]=useState(false);
@@ -48,11 +64,15 @@ export function StewardPanel({embedded=false,visible=true,onCollapse}:{embedded?
   const sending=useRef<{token:string;draft:string;acknowledged:boolean}|null>(null);
   const [action,setAction]=useState(false);
   const [notice,setNotice]=useState('');
+  const [showReports,setShowReports]=useState(false);
+  const reportsTrigger=useRef<HTMLButtonElement>(null);
   const [nameDraft,setNameDraft]=useState<string|null>(null);
   const [card,setCard]=useState<PersonCard|null>(null);
   const editingProfile=card!==null;
   // null = editor closed; '' = automatic. Editing never alters the chat draft.
   const [modelDraft,setModelDraft]=useState<string|null>(null);
+  const [editingApi,setEditingApi]=useState(false);
+  const activeApi=state?.api?.connections.find(p=>p.id===state.api?.active);
   const [effortDraft,setEffortDraft]=useState<StewardEffort|null>(null);
   const [modelReview,setModelReview]=useState('');
   const [modelError,setModelError]=useState('');
@@ -81,8 +101,9 @@ export function StewardPanel({embedded=false,visible=true,onCollapse}:{embedded?
   },[embedded,editingProfile]);
   useEffect(()=>{ if(visible)input.current?.focus({preventScroll:true}); },[visible]);
   useEffect(()=>{
-    if(visible && conversation.current)conversation.current.scrollTop=conversation.current.scrollHeight;
+    if(visible && followingConversation.current && conversation.current)conversation.current.scrollTop=conversation.current.scrollHeight;
   },[visible,state?.messages.at(-1)?.id,busy,state?.pending]);
+  useEffect(()=>()=>{if(copyTimer.current)clearTimeout(copyTimer.current);},[]);
   useEffect(()=>{
     const request=sending.current;
     if(!request||request.acknowledged||!state?.messages.some(m=>m.sendToken===request.token))return;
@@ -95,11 +116,11 @@ export function StewardPanel({embedded=false,visible=true,onCollapse}:{embedded?
   const draftOption=state?.model?modelOption(state.model,modelDraft):undefined;
   const draftInvalid=(!!modelDraft&&!draftOption)||(!!effortDraft&&!draftOption?.efforts?.includes(effortDraft));
   useEffect(()=>{if(editingModel)modelSelect.current?.focus({preventScroll:true});},[editingModel]);
-  const nickname=state?.nickname??'ALL';
+  const nickname=state?.nickname??'O';
   const pending=busy||!!state?.pending;
   // Ask in the existing conversation while idle; do not summon a window or seize the chat draft.
   useEffect(()=>{
-    if(!visible||notebook||editing||editingProfile||editingModel||draft||pending||action||!state?.learning.enabled||!state.askEnabled)return;
+    if(!visible||notebook||editing||editingProfile||editingModel||dispatchDraft||draft||files.length||pending||action||!state?.learning.enabled||!state.askEnabled)return;
     let active=true;
     const check=()=>{if(document.visibilityState!=='hidden')void window.allDesktop!.steward({op:'next-inquiry'}).then(r=>{
       if(active&&'messages' in r)setState(r);
@@ -107,7 +128,7 @@ export function StewardPanel({embedded=false,visible=true,onCollapse}:{embedded?
     const timer=setTimeout(check,600),repeat=setInterval(check,60000);
     document.addEventListener('visibilitychange',check);
     return ()=>{active=false;clearTimeout(timer);clearInterval(repeat);document.removeEventListener('visibilitychange',check);};
-  },[visible,notebook,editing,editingProfile,editingModel,draft,pending,action,state?.learning.enabled,state?.askEnabled,state?.learning.unread,state?.learning.total,state?.registry.projects,state?.memory.pending,state?.memory.confirmed]);
+  },[visible,notebook,editing,editingProfile,editingModel,dispatchDraft,draft,files.length,pending,action,state?.learning.enabled,state?.askEnabled,state?.learning.unread,state?.learning.total,state?.registry.projects,state?.memory.pending,state?.memory.confirmed]);
   const inquiry=state?.askEnabled&&state.learning.enabled&&
     (!state.learning.unread||state.inquiry?.mode==='portrait')?state.inquiry:null;
   const portrait=inquiry?.mode==='portrait'&&state?.portraitTask?.active?inquiry:null;
@@ -115,6 +136,53 @@ export function StewardPanel({embedded=false,visible=true,onCollapse}:{embedded?
   const staleAnswer=portraitComposer!==null&&!portraitAnswer&&portraitDraft?.id===portraitComposer&&!!portraitDraft.text;
   const localComposer=portraitAnswer||staleAnswer;
   const composeValue=localComposer?(portraitDraft?.id===portraitComposer?portraitDraft.text:''):draft;
+  const canAttach=!!state&&!state.demo&&!localComposer&&!editingModel&&!pending&&!action;
+  function bottom(){followingConversation.current=true;setAway(false);if(conversation.current)conversation.current.scrollTop=conversation.current.scrollHeight;}
+  function replaceFiles(next:DraftChatAttachment[]){draftFiles.current=next;setFiles(next);}
+  function removedFocus(){requestAnimationFrame(()=>input.current?.focus({preventScroll:true}));}
+  function removeFile(key:string){
+    if(sending.current)return;
+    replaceFiles(draftFiles.current.filter(a=>a.draftKey!==key));
+    setPhoto(p=>p?.draftKey===key?null:p);removedFocus();
+  }
+  function clearFiles(){
+    if(sending.current)return;
+    ++fileBatch.current;loadingFiles.current=false;setAttaching(false);replaceFiles([]);
+    setPhoto(p=>p?.draftKey?null:p);setNotice('');removedFocus();
+  }
+  async function addFiles(chosen:readonly File[]){
+    if(!canAttach||loadingFiles.current||!chosen.length)return;
+    loadingFiles.current=true;setAttaching(true);setNotice('');
+    const batch=++fileBatch.current,problems:string[]=[];
+    try{
+      for(const file of chosen){
+        if(batch!==fileBatch.current)break;
+        if(draftFiles.current.length>=CHAT_FILES_MAX){problems.push('最多添加 4 个附件。');break;}
+        try{
+          const a=await readChatAttachment(file);
+          if(batch!==fileBatch.current)break;
+          // A removal may have happened during the decode. Merge into the live
+          // draft, never reload the older attachment array from start of import.
+          const sum=[...draftFiles.current,{...a,draftKey:crypto.randomUUID()}];
+          if(sum.reduce((n,v)=>n+(v.kind==='image'?Math.floor(v.png.length*3/4):0),0)>CHAT_IMAGES_TOTAL)throw Error('图片附件合计最多 16 MB。');
+          if(sum.reduce((n,v)=>n+(v.kind==='text'?new TextEncoder().encode(v.text).length:0),0)>CHAT_TEXT_TOTAL)throw Error('文本附件合计最多 32 KB。');
+          replaceFiles(sum);
+        }catch(e){problems.push(statusText(e));}
+      }
+      if(batch===fileBatch.current&&problems.length)setNotice(problems.slice(0,2).join(' '));
+    }finally{if(batch===fileBatch.current){loadingFiles.current=false;setAttaching(false);input.current?.focus({preventScroll:true});}}
+  }
+  async function copyText(value:string,id:number){
+    try{
+      await window.allDesktop!.steward({op:'copy-chat-text',text:value});setCopied(id);
+      if(copyTimer.current)clearTimeout(copyTimer.current);copyTimer.current=setTimeout(()=>setCopied(null),1700);
+    }catch(e){setNotice(statusText(e));}
+  }
+  async function stopChat(){
+    if(stopSent)return;setStopSent(true);
+    try{await window.allDesktop!.steward({op:'stop'});}catch(e){setStopSent(false);setNotice(statusText(e));}
+  }
+  useEffect(()=>{if(!pending)setStopSent(false);},[pending]);
   function replyInComposer(){
     if(!portrait||lock.current)return;
     setPortraitComposer(portrait.id);setNotice('');
@@ -182,8 +250,16 @@ export function StewardPanel({embedded=false,visible=true,onCollapse}:{embedded?
     setModelDraft(null);setModelError('');setModelReview('');
     requestAnimationFrame(()=>modelButton.current?.focus({preventScroll:true}));
   }
+  function closeApi(){
+    setEditingApi(false);
+    requestAnimationFrame(()=>modelButton.current?.focus({preventScroll:true}));
+  }
   function editModel(){
     if(!state?.model)return;
+    setEditingApi(false);
+    if(state.api&&state.api.active!=='codex'){
+      setNameDraft(null);setNotice('');setEditingApi(true);return;
+    }
     const m=state.model,oldModel=retired(m),id=oldModel?'':(m.selected??''),opt=modelOption(m,id);
     const incompatible=!!m.effort&&!opt?.efforts?.includes(m.effort);
     setNameDraft(null);setModelError('');setNotice('');setModelDraft(id);
@@ -230,20 +306,32 @@ export function StewardPanel({embedded=false,visible=true,onCollapse}:{embedded?
     e?.preventDefault();
     if(staleAnswer)return;
     if(portraitAnswer){
-      if(!pending&&!action&&!editingModel&&composeValue.trim())await respond('answer',composeValue.trim());
+      if(!pending&&!action&&!editingModel&&!editingApi&&composeValue.trim())await respond('answer',composeValue.trim());
       return;
     }
     const text=draft.trim();
-    if(!text || !state || state.demo || editingModel || pending || lock.current)return;
+    // Take the current draft after all synchronous edits, not the render that
+    // created this event handler. Draft keys never cross the bridge.
+    const payload:ChatAttachment[]=draftFiles.current.map(({draftKey:_,...attachment})=>attachment);
+    if(state&&!state.demo&&!editingModel&&!editingApi&&!pending&&!lock.current&&!payload.length&&!loadingFiles.current){
+      const to=dispatchIntent(text);
+      if(to){setDispatchDraft(to);setDraft('');return;}
+    }
+    if((!text&&!payload.length) || !state || state.demo || editingModel || editingApi || pending || lock.current || loadingFiles.current)return;
     const request={token:crypto.randomUUID(),draft,acknowledged:false};
     sending.current=request;
-    lock.current=true;busySet(true);setNotice('');
+    lock.current=true;busySet(true);setNotice('');bottom();
     try {
-      const r=await window.allDesktop!.steward({op:'send',text,sendToken:request.token});
+      const r=await window.allDesktop!.steward({op:'send',text,sendToken:request.token,
+        ...(state.api?{destination:{route:state.api.active,...(activeApi?{revision:activeApi.revision}:{})}}:{}),
+        ...(payload.length?{attachments:payload}:{})});
       if('messages' in r){
         setState(r);
         if(!request.acknowledged)setDraft(d=>d===request.draft?'':d);
-        if(r.sendNotice)setNotice(r.sendNotice);
+        if(r.sendNotice){
+          setNotice(r.sendNotice+(payload.length?' 这次的附件已留在输入区。':''));
+          if(payload.length)setDraft(v=>v||request.draft);
+        }else if(payload.length)replaceFiles([]);
         if(r.personCard)setCard(r.personCard);
         if(r.portraitOpened&&r.portraitTask?.active&&r.inquiry?.mode==='portrait'){
           setPortraitComposer(r.inquiry.id);
@@ -251,6 +339,16 @@ export function StewardPanel({embedded=false,visible=true,onCollapse}:{embedded?
       }
     } catch(e){setNotice(statusText(e));}
     finally{sending.current=null;lock.current=false;busySet(false);input.current?.focus({preventScroll:true});}
+  }
+  async function showLocalReport(report:'handoff'|'scope'){
+    if(lock.current||!state||state.demo||pending)return;
+    lock.current=true;setAction(true);setNotice('');
+    try{
+      // Explicit report, not a chat send. Leave the current text, attachments and portrait answer alone.
+      const r=await window.allDesktop!.steward({op:'local-report',report});
+      if('messages' in r){followingConversation.current=true;setState(r);setShowReports(false);bottom();}
+      requestAnimationFrame(()=>reportsTrigger.current?.focus({preventScroll:true}));
+    }catch(e){setNotice(statusText(e));}finally{lock.current=false;setAction(false);}
   }
   async function resume(id:number,index=0) {
     if(lock.current)return;
@@ -269,9 +367,9 @@ export function StewardPanel({embedded=false,visible=true,onCollapse}:{embedded?
         <path d="M7 21c4-8 9-11 17-10M8 25c8 0 15-8 15-17" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round"/>
         <circle cx="8" cy="25" r="2.3" fill="currentColor"/><circle cx="23" cy="8" r="2.3" fill="currentColor"/>
       </svg></span>
-      <div className="steward-identity"><strong title={nickname}>{nickname}</strong><button type="button" className="memory-entry" disabled={!state||state.demo||editingProfile} aria-expanded={notebook}
+      <div className="steward-identity"><strong title={nickname}>{nickname}</strong><button type="button" className="memory-entry" disabled={!state||state.demo||editingProfile||editingApi} aria-expanded={notebook}
         onClick={()=>{setModelDraft(null);setNameDraft(null);setNotebook(v=>!v);}}>记忆{state?.memory.pending?' · '+state.memory.pending+' 条待确认':''}</button></div>
-      <button ref={renameButton} className="steward-rename" type="button" disabled={!state||action||editingProfile}
+      <button ref={renameButton} className="steward-rename" type="button" disabled={!state||action||editingProfile||editingApi}
         onClick={()=>{setModelDraft(null);setNotebook(false);setNameDraft(nickname);}}>改昵称</button>
       <button className="steward-close" type="button" aria-label="收起总管" title="收起总管"
         onClick={embedded?onCollapse:hide}>{embedded
@@ -280,7 +378,7 @@ export function StewardPanel({embedded=false,visible=true,onCollapse}:{embedded?
             <path d="M12 5v10m-5-7 2 2-2 2" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round"/>
           </svg>:'×'}</button>
     </header>
-    {notebook && state?<StewardNotebook state={state} personOnly={editingProfile} close={()=>{setNotebook(false);if(!editingProfile)requestAnimationFrame(()=>input.current?.focus());}}/>:card&&state?
+    {dispatchDraft?<StewardDispatch draft={dispatchDraft} onClose={()=>{setDispatchDraft(null);requestAnimationFrame(()=>input.current?.focus());}}/>:notebook && state?<StewardNotebook state={state} personOnly={editingProfile} close={()=>{setNotebook(false);if(!editingProfile)requestAnimationFrame(()=>input.current?.focus());}}/>:card&&state?
       <PersonCardView profile={state.profile} card={card} disabled={action||pending} onClose={closeProfile} onReview={()=>setNotebook(true)}
         onSaveProfile={(profile,expected?:StewardProfile)=>saveCardPart({op:'profile',profile,expected})}
         onSaveFact={edit=>saveCardPart({op:'edit-person-card',edit})}/>:<>
@@ -289,11 +387,11 @@ export function StewardPanel({embedded=false,visible=true,onCollapse}:{embedded?
     }}>
       <label htmlFor="steward-nickname">总管昵称</label>
       <input id="steward-nickname" ref={nameInput} maxLength={48} value={nameDraft} onChange={e=>setNameDraft(e.target.value)}
-        placeholder="留空恢复为 ALL"/>
+        placeholder="留空恢复为 O"/>
       <button type="button" onClick={leaveRename}>取消</button><button type="submit" disabled={action}>保存</button>
     </form>}
-    <section className="steward-conversation" ref={conversation} aria-label="总管对话" aria-busy={pending} aria-live="polite"
-      onScroll={e=>{const el=e.currentTarget;followingConversation.current=el.scrollHeight-el.scrollTop-el.clientHeight<120;}}>
+    <section className="steward-conversation" ref={conversation} aria-label="总管对话" aria-busy={pending} aria-live="polite" hidden={editingApi}
+      onScroll={e=>{const el=e.currentTarget;const next=el.scrollHeight-el.scrollTop-el.clientHeight<110;followingConversation.current=next;setAway(!next);}}>
       {state && !state.messages.length && <article className="steward-message assistant">
         <header className="steward-message-byline"><h2>{nickname}</h2><span className="steward-message-source">本机欢迎语</span></header>
         <p>我在。你可以问「我有哪些项目」，也可以告诉我，你为什么想做其中一个。</p>
@@ -302,7 +400,10 @@ export function StewardPanel({embedded=false,visible=true,onCollapse}:{embedded?
       {state?.messages.map(m=><article key={m.id} className={'steward-message '+m.role}>
         <header className="steward-message-byline"><h2>{m.role==='user'?'你':nickname}</h2>
           {m.role==='assistant'&&<span className="steward-message-source">{responseSource(m.origin)}</span>}
-        </header><p>{m.text}</p>
+        </header>{m.role==='assistant'?<ReplyText text={m.text} copy={v=>void copyText(v,m.id)}/>:<p>{m.text}</p>}
+        {!!m.attachments?.length&&<ChatMediaList items={m.attachments} open={setPhoto}/>}
+        {m.role==='assistant'&&<button type="button" className="steward-copy-reply" onClick={()=>void copyText(m.text,m.id)}>
+          {copied===m.id?'已复制':'复制回复'}</button>}
         {(m.delivery==='failed'||m.delivery==='interrupted')&&<div className="steward-delivery">
           <span>{m.delivery==='interrupted'?'上次等待已中断，原文已保留':'没收到回复，原文已保留'}</span>
           {!localComposer&&<button type="button" disabled={pending||action||!!draft}
@@ -349,6 +450,8 @@ export function StewardPanel({embedded=false,visible=true,onCollapse}:{embedded?
           <button disabled={action||pending} onClick={()=>void respond('never')}>不再问这条</button></div>}
       </article>}
     </section>
+    {state?.api&&editingApi&&<StewardApiSettings settings={state.api} onClose={closeApi}
+      onChange={setState} onLegacy={editModel} disabled={pending||action}/>}
     {state?.model&&editingModel&&<form id="steward-model-settings" className="steward-model-form" aria-labelledby="steward-model-heading" onSubmit={saveModel}
       onKeyDown={e=>{if(e.key==='Escape'&&!e.nativeEvent.isComposing){e.stopPropagation();e.preventDefault();if(!action)closeModel();}}}>
       <header><strong id="steward-model-heading">总管模型</strong><span>Codex 订阅</span></header>
@@ -370,35 +473,65 @@ export function StewardPanel({embedded=false,visible=true,onCollapse}:{embedded?
       <p id="steward-model-note">保存后从下一次模型请求起生效。本机回答不调用模型。</p>
       {state.model.catalogNote&&<details className="steward-model-explain"><summary>为什么只显示这些型号？</summary><p>{state.model.catalogNote}</p></details>}
       {modelError&&<p className="steward-model-error" role="alert">{modelError}</p>}
-      <div className="steward-model-actions"><button type="button" disabled={action} onClick={closeModel}>取消</button>
+      <div className="steward-model-actions">{state.api&&!state.demo&&<button type="button" disabled={action||pending}
+        onClick={()=>{setModelDraft(null);setEditingApi(true);}}>API 连接</button>}<button type="button" disabled={action} onClick={closeModel}>取消</button>
         <button type="submit" disabled={action||pending||draftInvalid}>{action?'保存中…':'保存'}</button></div>
     </form>}
-    <footer className="steward-footer" hidden={editingModel}>
+    <footer className="steward-footer" hidden={editingModel||editingApi}>
+      {away&&<button type="button" className="steward-latest" onClick={bottom}>↓ 回到最新</button>}
       {notice && <p className="steward-feedback" role="status">{notice}</p>}
       {localComposer&&<div className="steward-portrait-route">
         <span role="status">{staleAnswer?'这道补问已结束。草稿没有发送。':'正在回答补问 · 仅保存到本机'}</span>
         <button type="button" disabled={action||pending} onClick={regularChat}>普通聊天</button>
+      </div>}
+      <div className={'steward-compose-surface'+(dragging?' is-dragging':'')}
+        onDragOver={e=>{if(e.dataTransfer.types.includes('Files')){e.preventDefault();e.dataTransfer.dropEffect=canAttach?'copy':'none';if(canAttach)setDragging(true);}}}
+        onDragLeave={e=>{if(!e.currentTarget.contains(e.relatedTarget as Node))setDragging(false);}}
+        onDrop={e=>{if(e.dataTransfer.types.includes('Files')){e.preventDefault();setDragging(false);void addFiles(Array.from(e.dataTransfer.files));}}}>
+      {!localComposer&&(files.length>0||attaching)&&<div className="steward-draft-media">
+        <div className="steward-draft-media-head"><span role="status">{busy?'发送中的附件':
+          attaching?(files.length?'已添加 '+files.length+' 个 · 还有附件在准备':'正在准备附件…'):'待发送附件 · '+files.length+' 个'}</span>
+          <button type="button" disabled={busy} onClick={clearFiles}>清空附件</button></div>
+        <ChatMediaList items={files} open={setPhoto} remove={removeFile} locked={busy}/>
       </div>}
       <form onSubmit={e=>void send(e)}>
         <textarea ref={input} aria-label={localComposer?'本机补问的回答':'你想跟'+nickname+'聊什么？'}
           placeholder={localComposer?'回答上面这一问…':'和'+nickname+'聊…'} value={composeValue}
           rows={2} maxLength={localComposer?480:2000} readOnly={(busy&&!sending.current?.acknowledged)||!!staleAnswer||(portraitAnswer&&action)}
           onChange={e=>{if(portraitAnswer)setPortraitDraft({id:portrait!.id,text:e.target.value});else if(!staleAnswer)setDraft(e.target.value);}}
+          onPaste={e=>{const images=Array.from(e.clipboardData.files).filter(f=>f.type.startsWith('image/'));
+            if(canAttach&&images.length){e.preventDefault();void addFiles(images);}}}
           onKeyDown={e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.nativeEvent.isComposing&&e.keyCode!==229){
             e.preventDefault();void send();
           }}}/>
-        <button type="submit" disabled={!state||state.demo||staleAnswer||!composeValue.trim()||pending||action}>{localComposer?'回答并记住':'发送'}</button>
+        {state?.pending&&!localComposer?<button type="button" className="steward-stop" disabled={stopSent} onClick={()=>void stopChat()}>{stopSent?'正在停止…':'停止'}</button>
+          :<button type="submit" disabled={!state||state.demo||staleAnswer||(!composeValue.trim()&&(localComposer||!files.length))||pending||action||attaching}>{localComposer?'回答并记住':'发送'}</button>}
       </form>
+      {!localComposer&&<div className="steward-media-tools">
+        <input ref={fileInput} type="file" accept={acceptsChatFiles} hidden multiple
+          onChange={e=>{const picked=Array.from(e.currentTarget.files??[]);e.currentTarget.value='';void addFiles(picked);}}/>
+        <button type="button" title="选择图片或文本，也可拖放、粘贴截图" disabled={!canAttach||attaching} onClick={()=>fileInput.current?.click()}><ClipIcon/>{attaching?'正在准备…':'添加附件'}</button>
+        <span>{dragging?'放开以添加附件':files.length?'图片只随本轮发送；不会自动转发到后续对话':'可粘贴截图 · Shift+Enter 换行'}</span>
+      </div>}
+      </div>
       <div className="steward-meta">
         {localComposer?<span>本机补问不调用模型</span>:state?.demo?<span>示例不连接模型</span>:<button ref={modelButton} type="button" className="steward-model-trigger"
-          aria-expanded={editingModel} aria-controls="steward-model-settings" disabled={!state?.model||pending||action}
-          title="配置普通聊天使用的模型和思考强度 · Codex 订阅" onClick={editModel}>
-          <span>模型</span><strong>{state?.model?modelLabel(state.model):'读取中…'}</strong>
-          {state?.model&&<span className="steward-effort-label">{effortLabel(state.model)}</span>}
+          aria-expanded={editingModel||editingApi} aria-controls={state?.api&&state.api.active!=='codex'?'steward-api-settings':'steward-model-settings'}
+          disabled={!state?.model||pending||action} title="配置总管的模型连接" onClick={editModel}>
+          {activeApi?<><span>{activeApi.label}</span><strong>{activeApi.model}</strong>
+            <span className="steward-effort-label">{activeApi.effort?'思考：'+effortNames[activeApi.effort]:'思考：模型默认'}</span></>:
+            state?.api&&state.api.active===null?<strong>模型连接</strong>:<>
+            <span>模型</span><strong>{state?.model?modelLabel(state.model):'读取中…'}</strong>
+            {state?.model&&<span className="steward-effort-label">{effortLabel(state.model)}</span>}</>}
           <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="m4 6 4 4 4-4" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"/></svg>
         </button>}
         {!embedded && state?.shortcut && <span className="steward-keys">{STEWARD_SHORTCUT} · Esc</span>}
         <div className="steward-options">
+          {!localComposer&&!state?.demo&&<button ref={reportsTrigger} type="button" aria-expanded={showReports} disabled={!state||pending||action||editingModel||editingApi}
+            title={state?.handoffUpdated?'上次简报中的接手会话有新活动，不代表已完成。':'查看工作交接和本机观察范围'}
+            onClick={()=>setShowReports(v=>!v)}>本机简报{state?.handoffUpdated&&<span className="steward-update-label"> · 有更新</span>}</button>}
+          {!localComposer&&<button type="button" className="steward-dispatch-trigger" disabled={!state||pending||action||files.length>0}
+            onClick={()=>setDispatchDraft(dispatchIntent(draft)??{target:'codex',text:draft.trim()})}>派任务</button>}
           <button ref={profileButton} type="button" className="steward-card-trigger" aria-expanded={editingProfile} disabled={!state||action||state.demo}
             onClick={()=>void openCard()}>我的人物卡</button>
           <button type="button" aria-pressed={state?.projectContext??false} disabled={!state||pending||action||state.demo} onClick={()=>void toggle()}>
@@ -406,7 +539,18 @@ export function StewardPanel({embedded=false,visible=true,onCollapse}:{embedded?
           </button>
         </div>
       </div>
+      {showReports&&!localComposer&&!editingModel&&!editingApi&&<div className="steward-report-choices" role="group" aria-label="只读本机简报">
+        <button type="button" disabled={pending||action} onClick={()=>void showLocalReport('handoff')}>工作交接{state?.handoffUpdated?' · 查看新活动':''}</button>
+        <button type="button" disabled={pending||action} onClick={()=>void showLocalReport('scope')}>观察范围</button>
+        <small>不调用模型，不发送草稿或附件。</small>
+      </div>}
+      {!localComposer&&activeApi&&<div className="steward-api-destination">
+        {activeApi.baseUrl} · {/^https?:\/\/(?:localhost|127\.0\.0\.1|\[::1\])(?=[:/]|$)/iu.test(activeApi.baseUrl)?'本机接口':'API 供应商计费'}
+        {' · '}{activeApi.vision?'已允许发图':'仅文本'} · {activeApi.shareContext?'可附带已授权上下文':'仅发本轮'}
+      </div>}
     </footer>
     </>}
+    {photo&&<ChatImagePreview photo={photo} close={()=>setPhoto(null)}
+      remove={!busy&&photo.draftKey?()=>removeFile(photo.draftKey!):undefined}/>}
   </section>;
 }

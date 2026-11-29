@@ -81,7 +81,7 @@ test('A02: audited IO, local-only renderer, minimal bridge and tray lifecycle', 
     });
     assert.deepEqual(result.renderer.bridge, ['getWorkspaceStatus', 'refreshDirectory', 'searchTitles',
       'workItems', 'continueItem', 'hand', 'review', 'sourcePermissions', 'onHandRequested',
-      'flow', 'continueSession', 'setFlowTrack', 'steward', 'onStewardFocus', 'onStewardChanged','settlements']);
+      'flow', 'returnSuggestions', 'continueSession', 'setFlowTrack', 'steward', 'onStewardFocus', 'onStewardChanged','settlements','dispatch']);
     for (const name of ['require', 'process', 'ipcRenderer', 'shell']) {
       assert.equal(result.renderer[name], 'undefined');
     }

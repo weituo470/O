@@ -27,12 +27,12 @@ const INSTRUCTIONS = [
   '2. 自评分：<0至100的整数>/100｜<可核实的给分或扣分依据>',
   '3. 消耗 token：<未回报 或 已知 N（不完整） 或 合计 N（已去重） 或 主 N；子 N；合计 N（已去重）>',
   '4. 结果与证据：<交付或中止结果，给出可核对的产物或限制，不含聊天正文和敏感信息>',
-  '5. 人类评分：待你评分',
+  '5. 人类评分：默认同自评分',
   '6. 状态与返工：<已交付待验收 或 已中止>｜<非负整数，首次为0>',
-  'N 是本任务真实、非重复的非负整数；未知请写未回报，不估算。人评由用户在 ALL 给出，必须保留待你评分。queued 只表示本机待收，最终入账以 ALL 为准。'
+  'N 是本任务真实、非重复的非负整数；未知请写未回报，不估算。第5行固定写默认同自评分，不代填数字。没有单独评分时沿用自评，不算人工评价或验收；用户另行给分（含0分）优先。queued 只表示本机待收，最终入账以 ALL 为准。'
 ].join('\n');
 const TOOL = {name:'submit_task_card',description:INSTRUCTIONS,inputSchema:{type:'object',additionalProperties:false,required:['session_id','card'],properties:{
-  session_id:{type:'string',pattern:ID_PATTERN,maxLength:160},card:{type:'string',maxLength:2408,description:'纯文本七行卡片，不含其它聊天内容；第 5 项必须为待你评分。'}
+  session_id:{type:'string',pattern:ID_PATTERN,maxLength:160},card:{type:'string',maxLength:2408,description:'纯文本七行卡片，不含其它聊天内容；第 5 项填默认同自评分，不填数字。'}
 }}};
 const invalid = '无效卡片：仅提交 session_id 与七行 ALL v1 结算卡；不得含正文、凭据或人评。';
 const unavailable = '投递未完成：请在 ALL 检查本通道是否启用、收件目录及剩余空间，稍后用原任务号重试。';
@@ -49,7 +49,7 @@ function cleanEvent(value){
       !/^1\. 时间[：:]\s*\S.{0,255}$/u.test(lines[1])||
       !/^2\. 自评分[：:]\s*(100|[1-9]?\d)\s*\/\s*100\s*[｜|]\s*\S.{0,299}$/u.test(lines[2])||
       !/^4\. 结果与证据[：:]\s*\S.{0,1199}$/u.test(lines[4])||
-      !/^5\. 人类评分[：:]\s*待你评分$/u.test(lines[5])||
+      !/^5\. 人类评分[：:]\s*(?:默认同自评分|待你评分)$/u.test(lines[5])||
       !/^6\. 状态与返工[：:]\s*(已交付待验收|已中止)\s*[｜|]\s*(0|[1-9]\d{0,3})$/u.test(lines[6])) throw failure(invalid);
   const token=lines[3].match(/^3\. 消耗 token[：:]\s*(.+)$/u)?.[1];
   const split=token?.match(/^主\s*(0|[1-9]\d{0,14})\s*[；;]\s*子\s*(0|[1-9]\d{0,14})\s*[；;]\s*合计\s*(0|[1-9]\d{0,14})\s*[（(]已去重[）)]$/u);

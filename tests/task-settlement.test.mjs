@@ -17,6 +17,10 @@ function rig(t){const db=new DatabaseSync(':memory:');t.after(()=>db.close());re
 test('trailing exact card is inert data; field bounds, attribution and usage are checked',()=>{
   const c=card();
   assert.equal(parseTaskSettlement(c).selfScore,88);assert.equal(parseTaskSettlement(c+'\n\n').reworks,0);
+  assert.match(SETTLEMENT_RULE,/^5\. 人类评分：默认同自评分$/mu);
+  assert.deepEqual(parseTaskSettlement(c.replace('待你评分','默认同自评分')),parseTaskSettlement(c));
+  for(const vote of ['88/100','0/100','默认同自评分 88/100','人工确认：88'])
+    assert.equal(parseTaskSettlement(c.replace('待你评分',vote)),null);
   assert.equal(parseTaskSettlement('交付：\n\n'+c.replaceAll('\n','\r\n')).tokens,'未回报');
   for(const s of ['已知 185（不完整）','合计 150（已去重）','主 100；子 50；合计 150（已去重）','主 0；子 0；合计 0（已去重）']){
     assert.equal(parseTaskSettlement(card(3,s)).tokens,s);

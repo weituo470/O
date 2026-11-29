@@ -1,5 +1,5 @@
 // Local operator convenience: explicit per-device enrollment. No desktop automation, agent chats or model calls.
-// Launch ONLY with the installed ALL.exe as the Node runtime, using an explicit action.
+// Launch ONLY with the installed O.exe as the Node runtime, using an explicit action.
 import fs from 'node:fs';
 import path from 'node:path';
 import {pathToFileURL} from 'node:url';
@@ -8,7 +8,7 @@ import {spawnSync} from 'node:child_process';
 if(process.platform!=='win32'||path.basename(process.execPath).toLowerCase()!=='all.exe'||process.env.ELECTRON_RUN_AS_NODE!=='1')throw Error('Use the installed Windows ALL runtime.');
 const selection=process.argv[2];if(!['--claude-and-grok','--status'].includes(selection)||process.argv.length!==3)throw Error('Choose --claude-and-grok or --status.');
 const install=path.dirname(process.execPath),app=path.join(install,'resources','app'),main=path.join(app,'dist','desktop','main');
-if(!fs.existsSync(path.join(install,'all-release.json'))||JSON.parse(fs.readFileSync(path.join(app,'package.json'))).name!=='all-desktop')throw Error('Not a managed ALL release.');
+if(!fs.existsSync(path.join(install,'all-release.json'))||JSON.parse(fs.readFileSync(path.join(app,'package.json'))).name!=='o-desktop')throw Error('Not a managed O release.');
 const mod=f=>import(pathToFileURL(path.join(main,f+'.mjs')).href);
 const {SettlementInbox}=await mod('settlement-inbox'),{TaskSettlementStore}=await mod('task-settlement');
 const {ClaudeSettlementConnector,connectorConfig,deliveryRule}=await mod('settlement-connector'),{safeDirs,snapshot}=await mod('task-policy');

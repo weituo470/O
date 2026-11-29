@@ -28,11 +28,12 @@ export function SourcePermissions({ onChange }: { onChange: () => void }) {
     try {
       const next=await bridge.sourcePermissions(command);setState(next);
       if(command.op==='dsh-bridge')setNote(next.bridgeNote??'未收到扩展设置回执。');
+      if(command.op==='set-tray-refresh')setNote(next.trayRefresh?'已开启：窗口隐藏或最小化时也会定时刷新已授权目录。':'已关闭托盘定时刷新。');
       if (command.op === 'enable') { setNote('已授权，正在本机扫描。'); onChange(); }
       if (command.op === 'disable') { setNote('已停止扫描该来源，并从会话目录隐藏旧索引。'); onChange(); }
     } catch {
       setState((value) => ({ ...value, draft: null }));
-      setNote('未能更改权限。请重新选择现有的本机数据根目录；不能选择整个磁盘、网络目录或目录链接。');
+      setNote(command.op==='set-tray-refresh'?'未能保存托盘刷新设置，请重试。':'未能更改权限。请重新选择现有的本机数据根目录；不能选择整个磁盘、网络目录或目录链接。');
     } finally { setBusy(false); }
   }
 
@@ -40,7 +41,12 @@ export function SourcePermissions({ onChange }: { onChange: () => void }) {
     <summary>管理来源权限</summary>
     <p>默认不读取任何来源。选择目录后还要单独确认；已授权目录在下次启动时继续有效。</p>
     <p className="results-note">本机只读，不上传。解析时读取指定日志以提取标题、时间、会话 ID 和必要定位字段，不保存聊天正文。</p>
-    <p className="results-note">停用会停止后续扫描并隐藏旧索引，不删除来源或已有事项。需要从 ALL 移除已保存入口，请用遗忘审批。</p>
+    <p className="results-note">停用会停止后续扫描并隐藏旧索引，不删除来源或已有事项。需要从 O 移除已保存入口，请用遗忘审批。</p>
+    <section className="permission-row" aria-label="托盘刷新设置">
+      <label><input type="checkbox" checked={state.trayRefresh===true} disabled={busy||!!state.draft||state.trayRefresh===undefined}
+        onChange={e=>void run({op:'set-tray-refresh',enabled:e.target.checked})}/> 在托盘中也刷新已授权的会话目录</label>
+      <p className="results-note">默认关闭。打开后，O 隐藏或最小化时仍每分钟检查已授权目录，不新增来源、调用模型或开启自启动。完全退出后不会扫描；下次打开重新检查当前可读记录，不能还原期间已消失的内容。</p>
+    </section>
     {note && <p className="feedback" role="status">{note}</p>}
     {PROVIDERS.map((provider) => {
       const enabled = state.enabled.find((entry) => entry.provider === provider);

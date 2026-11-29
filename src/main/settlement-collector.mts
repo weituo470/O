@@ -32,7 +32,7 @@ async function checked(root:string,path:string,dir:boolean){
  return s;
 }
 // Bounded, name-only discovery. Do not open unindexed sessions to find their IDs.
-async function locate(s:SourceConfig,c:Candidate,ok:()=>boolean):Promise<Location|null>{
+export async function locateSettlementLog(s:SourceConfig,c:Candidate,ok:()=>boolean):Promise<Location|null>{
  const base=join(s.root,'sessions'), id=c.nativeId;
  await checked(s.root,s.root,true);await checked(s.root,base,true);
  let visited=0;const deadline=Date.now()+2000;
@@ -86,7 +86,7 @@ class Ineligible extends Error{}
 // An approved local index is NOT proof that a currently logged-in Codex
 // account owns an account-scoped thread. Decide native identity from the
 // header first, BEFORE reading/decompressing a body. No credentials are read.
-function verifyHeader(bytes:Buffer,provider:Provider,id:string,includeAccountScoped:boolean){
+export function verifySettlementHeader(bytes:Buffer,provider:Provider,id:string,includeAccountScoped:boolean){
  const first=bytes.indexOf(10);if(first<1||first>2*mib)throw new Ineligible('unverified header');
  const h=JSON.parse(bytes.subarray(0,first).toString('utf8'));
  if(provider==='codex'){const p=h?.payload;
@@ -99,20 +99,31 @@ function verifyHeader(bytes:Buffer,provider:Provider,id:string,includeAccountSco
    Number(h.version??0)<0||Number(h.version??0)>4)throw new Ineligible('unsupported session header');
  return first;
 }
+// A Codex final may append its structured memory citations after user-visible text.
+// Strip only that exact bounded suffix; never persist citation notes/IDs or ignore
+// ordinary trailing prose. Other providers and manual imports remain strict.
+export function withoutCodexCitations(message:string):string{
+ const end=message.trimEnd(),offset=end.lastIndexOf('\n<oai-mem-citation>');
+ if(offset<0||end.length-offset>4096||!end.endsWith('</oai-mem-citation>'))return message;
+ const footer=end.slice(offset+1).replace(/\r\n/g,'\n');
+ const pattern=/^<oai-mem-citation>\n<citation_entries>\n(?:[\w./-]{1,200}:\d{1,8}-\d{1,8}\|note=\[[^<>\[\]\u0000-\u001f]{1,400}\]\n){1,12}<\/citation_entries>\n<rollout_ids>\n(?:[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}\n){0,12}<\/rollout_ids>\n<\/oai-mem-citation>$/u;
+ return pattern.test(footer)?end.slice(0,offset).trimEnd():message;
+}
 // Projection runs off the Electron main thread. No raw chats, role metadata,
 // reasoning, credentials, paths or unrelated prose are returned or persisted.
 function project(v:Packet):Final[]{
  let bytes=Buffer.from(v.head.buffer,v.head.byteOffset,v.head.byteLength);
  if(v.z){const dec=decodeZstdFrames(bytes,outputLimit);if(dec.partial)throw Error('partial frame');bytes=dec.bytes;}
- const first=verifyHeader(bytes,v.provider,v.id,v.includeAccountScoped);
+ const first=verifySettlementHeader(bytes,v.provider,v.id,v.includeAccountScoped);
  let body=bytes.subarray(first+1);
  if(v.tail){const t=Buffer.from(v.tail.buffer,v.tail.byteOffset,v.tail.byteLength);const n=t.indexOf(10);body=n<0?Buffer.alloc(0):t.subarray(n+1);}
  let pending:{turn:number;text:string}|undefined;
  const out:Final[]=[];const marker=Buffer.from(SETTLEMENT_MARKER,'utf8');
  function final(t:unknown,at:number,eventId:string){
    if(typeof t!=='string'||t.length>200_000||!t.includes(SETTLEMENT_MARKER)||!Number.isSafeInteger(at)||at<v.since||at>v.now+60_000)return;
-   if(!parseTaskSettlement(t))return;
-   out.push({eventId,at,text:t.slice(t.lastIndexOf(SETTLEMENT_MARKER)).trim()});
+   const message=v.provider==='codex'?withoutCodexCitations(t):t;
+   if(!parseTaskSettlement(message))return;
+   out.push({eventId,at,text:message.slice(message.lastIndexOf(SETTLEMENT_MARKER)).trim()});
  }
  for(let at=0;at<body.length;){
    const end=body.indexOf(10,at);if(end<0)break;
@@ -215,7 +226,7 @@ export class SettlementCollector {
        const id=String(row.native_id),ok=()=>cfg()&&!!live.get(p,s.profile,s.profile,id);tried++;
        try{
          if(!ok())continue;
-         const loc=await locate(s,{nativeId:id,updatedAt:String(row.updated_at)},ok);
+         const loc=await locateSettlementLog(s,{nativeId:id,updatedAt:String(row.updated_at)},ok);
          if(!loc||!ok()){skipped++;continue;}
          const st=await checked(s.root,loc.path,false), signature=hash(loc.path+'\n'+stamp(st)),size=Number(st.size);
          const seen=this.consentDb.prepare('SELECT signature FROM settlement_scan_seen WHERE token=? AND native_id=?').get(g.token,id)?.signature;
@@ -234,7 +245,7 @@ export class SettlementCollector {
              if(loc.z){const page=await readZstdWindow(fd,size,{p:0,b:0},false,ok,stamp(st),{targetBytes:1,maxLineBytes:2*mib,key:'settlement-header-'+id});
                if(page.loss)throw new Ineligible('large header');header=page.body;
              }else{header=await slice(0,Math.min(size,16*1024));if(header.indexOf(10)<0&&size>header.length)header=await slice(0,Math.min(size,2*mib));}
-             verifyHeader(header,p,id,p==='codex'&&g.all_accounts===1);
+             verifySettlementHeader(header,p,id,p==='codex'&&g.all_accounts===1);
            }catch(error){
              if(error instanceof Ineligible&&ok()&&stamp(await checked(s.root,loc.path,false))===stamp(st)&&ok())
                this.consentDb.prepare('INSERT OR REPLACE INTO settlement_scan_seen VALUES (?,?,?)').run(g.token,id,'skip:'+signature);

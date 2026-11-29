@@ -4,6 +4,8 @@ import type { FlowProject, FlowSession, FlowSnapshot, Provider, SessionRef, Trac
 import { ContinuationControl } from './continuation';
 import { sessionTitle } from './session-locator';
 import { sourceNames } from './sources';
+import RiverCanvas from './river-canvas';
+import { ReturnSuggestions } from './return-suggestions';
 import './flow.css';
 
 type Lane = Track | 'unassigned';
@@ -80,19 +82,24 @@ function Rail({ s, index, count, extents, active }: {
     </g>
   </svg>;
 }
-function NodeDetail({ lane, project, node, setLane, busyAdjust, onAdjust, fixture, backToGraph }: {
-  lane: Lane; project: FlowProject; node: FlowSession; setLane: (value: Lane | 'auto') => void;
-  busyAdjust: boolean; onAdjust: Lane | 'auto'; fixture: boolean; backToGraph: () => void;
+function NodeDetail({ lane, project, node, setLane, busyAdjust, fixture, backToGraph, canvas=false, openProject }: {
+  lane: Lane; project: FlowProject; node: FlowSession; setLane: (value: Track[] | 'auto') => void;
+  busyAdjust: boolean; fixture: boolean; backToGraph: () => void; canvas?:boolean; openProject?:()=>void;
 }) {
-  const [draft, setDraft] = useState<Lane | 'auto'>(onAdjust);
-  useEffect(() => setDraft(onAdjust), [onAdjust]);
-  return <aside id="flow-inspector" className="flow-detail" data-testid="flow-detail" aria-label="节点详情">
+  const memberships=node.tracks??(lane==='unassigned'?[]:[lane]);
+  const signature=tracks.filter(t=>memberships.includes(t)).join(',');
+  const [draft,setDraft]=useState<Track[]>(memberships);
+  useEffect(()=>setDraft(tracks.filter(t=>signature.split(',').includes(t))),[signature,node.id]);
+  return <aside id="flow-inspector" className={'flow-detail'+(canvas?' river-inspector':'')} data-testid="flow-detail" aria-label="节点详情"
+    tabIndex={-1} onKeyDown={e=>{if(canvas&&e.key==='Escape'){e.stopPropagation();backToGraph();}}}>
     <div className="flow-inspect-cap"><Icon name="pin" size={16}/><span>节点详情</span>
-      <button className="flow-back" onClick={backToGraph}>返回轨迹</button></div>
+      <button className="flow-back" onClick={backToGraph}>{canvas?'关闭详情':'返回轨迹'}</button></div>
     <div className={`flow-tool-label src-${node.provider}`}><i/>{sourceNames[node.provider]}{equals(project.takeover, node) && <span className="flow-takeover">接手会话</span>}</div>
     <h3 className="flow-detail-title">{title(node)}</h3>
     <dl className="flow-facts">
       <div><dt>更新时间</dt><dd>{dateText(node.updatedAt, true)}</dd></div>
+      <div><dt>所属主线</dt><dd>{memberships.map(t=>names[t]).join(' · ')||'未归线'}</dd></div>
+      {canvas&&<div><dt>所属项目</dt><dd>{openProject?<button type="button" className="flow-project-link" onClick={openProject}>{project.name} ›</button>:project.name}</dd></div>}
       <div><dt>归属依据</dt><dd>{reasons[node.reason]}</dd></div>
       <div><dt>记录范围</dt><dd>{node.stale ? '上次收录，来源待刷新' : node.provider==='claude'?'本机导出快照':node.provider==='antigravity'?'本机对话索引':node.provider === 'grokbot' ? '仅本机可见缓存' : node.archived ? '已归档的本机日志' : '本机会话日志'}</dd></div>
     </dl>
@@ -102,11 +109,12 @@ function NodeDetail({ lane, project, node, setLane, busyAdjust, onAdjust, fixtur
         disabled={disabled} onClick={click}><Icon name={node.stale || node.provider === 'grokbot' ? 'pin' : 'arrow'} size={17}/>{label}</button>}/>
     <details className="flow-adjust" data-testid="flow-adjust">
       <summary>调整主线归属</summary>
-      <label>归到主线<select aria-label="调整主线" value={draft} onChange={e => setDraft(e.target.value as Lane | 'auto')}>
-        {tracks.map(t => <option key={t} value={t}>{names[t]}</option>)}<option value="unassigned">未归线</option>
-        {node.corrected && <option value="auto">恢复自动归线</option>}
-      </select></label>
-      <button className="flow-secondary" data-testid="flow-apply" disabled={busyAdjust || (draft === lane && node.corrected)} onClick={() => setLane(draft)}>应用调整</button>
+      <fieldset className="flow-multi"><legend>选择适用的主线，可多选</legend>
+        {tracks.map(t=><label key={t}><input type="checkbox" checked={draft.includes(t)} data-flow-membership={t} disabled={busyAdjust}
+          onChange={e=>setDraft(e.target.checked?[...draft,t]:draft.filter(x=>x!==t))}/>{names[t]}</label>)}
+      </fieldset>
+      <button className="flow-secondary" data-testid="flow-apply" disabled={busyAdjust || (tracks.filter(t=>draft.includes(t)).join(',')===signature && node.corrected)} onClick={() => setLane(draft)}>{draft.length?'应用调整':'移到未归线'}</button>
+      {node.corrected&&<button className="flow-link" disabled={busyAdjust} onClick={()=>setLane('auto')}>恢复自动归线</button>}
     </details>
   </aside>;
 }
@@ -115,6 +123,15 @@ export function FlowPage({ status, openSources, openItem, openDemo }: {
   status: WorkspaceStatus; openSources: () => void; openItem: (id: string) => void; openDemo?: () => void;
 }) {
   const [snap, setSnap] = useState<FlowSnapshot | null>(null), [failed, fail] = useState(false), [reload, retry] = useState(0);
+  const scope=JSON.stringify([status.fixture,status.sources,status.sessions,status.details.map(s=>[s.provider,s.profile,s.status]).sort()]);
+  const [loadedScope,setLoadedScope]=useState('');
+  const [view,setView]=useState<'river'|'list'>('river');
+  const [riverRef,selectRiver]=useState<SessionRef|null>(null);
+  const riverTrigger=useRef<Element|null>(null);
+  const riverHit=useMemo(()=>{
+    if(!riverRef||!snap)return null;
+    for(const lane of snap.lanes)for(const project of lane.projects){const node=project.sessions.find(s=>equals(riverRef,s));if(node)return {lane:lane.id,project,node};}return null;
+  },[snap,riverRef]);
   const [laneChoice, chooseLane] = useState<Lane | null>(null), [projectId, setProjectId] = useState<string | null>(null);
   const [nodeId, setNodeId] = useState<string | null>(null), [page, setPage] = useState<number | null>(null);
   const [busyAdjust, setBusyAdjust] = useState(false), [notice, setNotice] = useState('');
@@ -122,9 +139,9 @@ export function FlowPage({ status, openSources, openItem, openDemo }: {
   const railRef = useRef<HTMLOListElement>(null);
   useEffect(() => {
     const sequence = ++readGen.current; let live = true; fail(false);
-    void window.allDesktop!.flow().then(s => { if (live && sequence === readGen.current) setSnap(s); }, () => { if (live && sequence === readGen.current) fail(true); });
+    void window.allDesktop!.flow().then(s => { if (live && sequence === readGen.current) {setSnap(s);setLoadedScope(scope);} }, () => { if (live && sequence === readGen.current) fail(true); });
     return () => { live = false; };
-  }, [status.lastRefresh, status.sessions, status.sources, status.fixture, reload]);
+  }, [status.lastRefresh,scope,reload]);
   const lane = laneChoice ?? defaultLane(snap);
   const projects = useMemo(() => {
     const ps = snap?.lanes.find(l => l.id === lane)?.projects ?? [];
@@ -151,39 +168,61 @@ export function FlowPage({ status, openSources, openItem, openDemo }: {
   const firstDated = nodes.findLast(s => Number.isFinite(timestamp(s.updatedAt)));
   const latestDated = nodes.find(s => Number.isFinite(timestamp(s.updatedAt)));
   const unassignedCount = laneCount(snap, 'unassigned');
-  const noSources = !status.fixture && status.sources === 0 && status.sessions === 0 && !projects.length;
+  const noSources = !status.fixture && status.sources === 0 && status.sessions === 0 && !snap?.lanes.some(l=>l.projects.length);
+  function closeRiver(){selectRiver(null);requestAnimationFrame(()=>{
+    const el=riverTrigger.current?.isConnected?riverTrigger.current:document.querySelector('[data-river-stage]');
+    (el as HTMLElement|null)?.focus?.({preventScroll:true});});}
+  function showRiverNode(r:SessionRef){
+    riverTrigger.current=document.activeElement;selectRiver(r);setNotice('');
+    requestAnimationFrame(()=>document.getElementById('flow-inspector')?.focus({preventScroll:true}));
+  }
+  function openUnassigned(){navigate('unassigned');setView('list');selectRiver(null);}
   function navigate(next: Lane) { chooseLane(next); setPage(null); setProjectId(null); setNodeId(null); setNotice(''); }
   function pickNode(s: FlowSession, nextPage: number) {
     chooseLane(lane); setProjectId(project.id); setPage(nextPage); setNodeId(s.id); setNotice('');
   }
-  async function move(target: Lane | 'auto') {
-    if (!node) return;
+  async function move(target: Track[] | 'auto',editing:FlowSession|undefined=node) {
+    if (!editing) return;
     setBusyAdjust(true); setNotice('');
     try {
-      const updated = await window.allDesktop!.setFlowTrack(refOf(node), target === 'auto' ? null : target);
+      const updated = await window.allDesktop!.setFlowTrack(refOf(editing), target === 'auto' ? null : target);
       ++readGen.current; setSnap(updated); fail(false);
-      const dest = (target === 'auto' ? updated.lanes : updated.lanes.filter(l=>l.id === target))
-        .flatMap(l => l.projects.map(p => ({l:l.id, p}))).find(({p}) => p.sessions.some(s => equals(node,s)));
+      const dest = updated.lanes.flatMap(l => l.projects.map(p => ({l:l.id, p}))).find(({p}) => p.sessions.some(s => equals(editing,s)));
       if (dest) {
         chooseLane(dest.l); setProjectId(dest.p.id);
         const sorted = [...dest.p.sessions].sort((a,b) => timestamp(b.updatedAt) - timestamp(a.updatedAt) || a.id.localeCompare(b.id));
-        const index = sorted.findIndex(s => equals(node,s)); setNodeId(sorted[index].id); setPage(Math.floor(index/pageSize));
+        const index = sorted.findIndex(s => equals(editing,s)); setNodeId(sorted[index].id); setPage(Math.floor(index/pageSize));
       }
       setNotice(target === 'auto' ? '已恢复自动归线。' : '已保存这条会话的主线归属。');
     } catch { setNotice('未能保存归属，请刷新后重试。'); }
     finally { setBusyAdjust(false); }
   }
-  return <section className="flow-page" data-flow-root="" data-testid="flow-page" aria-labelledby="flow-title">
-    <header className="flow-header"><div><h1 id="flow-title">工作主线</h1><p>按项目回到上次停下的地方。</p></div>
-      {unassignedCount > 0 && <button className="flow-pending" data-testid="flow-unassigned" aria-pressed={lane === 'unassigned'} onClick={() => navigate('unassigned')}>
+  return <section className={'flow-page '+(view==='river'?'flow-river-page':'flow-list-page')} data-flow-root="" data-testid="flow-page" aria-labelledby="flow-title">
+    <header className="flow-header"><div><h1 id="flow-title">工作主线</h1><p>{view==='river'?'从会话的交汇处，接着上次的进展。':'按项目回到上次停下的地方。'}</p></div>
+      <div className="flow-view-actions"><div className="flow-view-switch" role="group" aria-label="主线视图">
+        <button type="button" data-testid="flow-view-river" aria-pressed={view==='river'} onClick={()=>{setView('river');setNotice('');}}>河流</button>
+        <button type="button" data-testid="flow-view-list" aria-pressed={view==='list'} onClick={()=>{setView('list');selectRiver(null);setNotice('');}}>列表</button></div>
+      {unassignedCount > 0 && <button className="flow-pending" data-testid="flow-unassigned" aria-pressed={view==='list'&&lane === 'unassigned'} onClick={openUnassigned}>
         <Icon name="stack" size={16}/>未归线 <b>{unassignedCount}</b></button>}
+      </div>
     </header>
-    <nav className="flow-tabs" aria-label="三条工作主线">{tracks.map(t =>
+    <ReturnSuggestions key={scope} snapshot={!failed&&scope===loadedScope?snap:null} fixture={status.fixture}
+      indexFailed={failed} retryIndex={()=>retry(v=>v+1)} hasSources={status.sources>0||status.fixture}/>
+    {view==='list'&&<nav className="flow-tabs" aria-label="三条工作主线">{tracks.map(t =>
       <button key={t} className={`flow-tab track-${t}`} data-testid={`flow-track-${t}`} aria-pressed={lane === t} onClick={() => navigate(t)}>
         <Icon name={trackMark[t]} size={20}/><span>{names[t]}</span><small>{laneCount(snap,t)}</small>
-      </button>)}</nav>
+      </button>)}</nav>}
     {failed ? <div className="flow-empty"><h2>暂时读不到主线</h2><p>你的记录未被更改。</p><button className="flow-secondary" onClick={() => retry(v=>v+1)}>重新读取</button></div>
     : !snap ? <div className="flow-empty" role="status">正在读取本地主线…</div>
+    : view==='river'?<>
+      <div className="flow-river-frame">
+        <RiverCanvas snapshot={snap} demo={status.fixture} selectedRef={riverRef} onWindowChange={()=>selectRiver(null)} onSelect={showRiverNode} onUnassigned={openUnassigned} onSources={openSources}/>
+        {riverHit&&<NodeDetail key={riverHit.node.id} lane={riverHit.lane} project={riverHit.project} node={riverHit.node}
+          canvas backToGraph={closeRiver} fixture={status.fixture} busyAdjust={busyAdjust} setLane={v=>void move(v,riverHit.node)}
+          openProject={()=>{chooseLane(riverHit.lane);setProjectId(riverHit.project.id);setNodeId(riverHit.node.id);setPage(null);setView('list');selectRiver(null);}}/>}
+      </div>
+      {noSources&&<div className="river-first-actions"><button className="flow-secondary" data-testid="flow-connect" onClick={openSources}><Icon name="connect" size={16}/>接入本机来源</button>
+        {openDemo&&<button className="flow-link" data-testid="flow-demo" onClick={openDemo}>看看示例</button>}</div>}</>
     : noSources ? <div className="flow-empty flow-first">
         <div className="flow-empty-emblem"><Icon name="branch" size={40}/></div>
         <h2>接入第一个会话来源</h2><p>从已使用的工具接入本机会话，例如 Codex 或 Antigravity。<br/>接入后，可在「手边」搜索原会话。</p>
@@ -232,7 +271,7 @@ export function FlowPage({ status, openSources, openItem, openDemo }: {
               <span>{currentPage+1} / {pages}</span><button disabled={currentPage+1>=pages} aria-label="较早的节点" onClick={() => pickNode(nodes[(currentPage+1)*pageSize],currentPage+1)}>较早</button></div>}
             <p className="flow-caption">轨道按工具区分，连线表示同项目活动。</p></>}
         </section>
-        {node && <NodeDetail key={node.id} lane={lane} project={project} node={node} setLane={v => void move(v)} busyAdjust={busyAdjust} onAdjust={lane} fixture={status.fixture}
+        {node && <NodeDetail key={node.id} lane={lane} project={project} node={node} setLane={v => void move(v)} busyAdjust={busyAdjust} fixture={status.fixture}
           backToGraph={() => { const current = railRef.current?.querySelector<HTMLButtonElement>('[aria-pressed="true"]'); current?.focus(); current?.scrollIntoView({block:'center'}); }}/>}
       </div></div>}
     {notice && <p className="flow-feedback" role="status">{notice}</p>}

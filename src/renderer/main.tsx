@@ -98,7 +98,6 @@ function App() {
   const [manual, setManual] = useState(false);
   type Page = 'flow' | 'directory' | 'items' | 'hand' | 'review' | 'sources' | 'settlements';
   const [page, setPage] = useState<Page>('flow');
-  const [receiptStart,setReceiptStart]=useState<'rules'|'cards'>('rules');
   const [demoNote, setDemoNote] = useState('');
   const more = useRef<HTMLDetailsElement>(null);
   const workspace = useRef<HTMLDivElement>(null);
@@ -210,7 +209,7 @@ function App() {
         <div className="app-brand"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" aria-hidden="true">
           <path d="M5 18V7m0 9c0-6 7-2 7-9V4m0 14c0-6 7-2 7-9V7" stroke="currentColor" strokeWidth="2" strokeLinecap="round"/>
           <circle cx="5" cy="18" r="2.5" fill="currentColor"/><circle cx="12" cy="4" r="2" fill="currentColor"/><circle cx="19" cy="7" r="2" fill="currentColor"/>
-        </svg><span className="wordmark">ALL</span></div>
+        </svg><span className="wordmark">O</span></div>
         {ready && <nav className="app-nav" aria-label="工作区">
           <button id="nav-main" aria-current={page === 'flow' ? 'page' : undefined} onClick={() => go('flow')}>主线</button>
           <button aria-current={page === 'hand' ? 'page' : undefined}
@@ -219,7 +218,7 @@ function App() {
             onClick={() => setFolded(!folded)}>总管</button>
           <details ref={more} className="more-nav"><summary>更多</summary>
             <div className="more-menu">
-              <button aria-current={page === 'settlements' ? 'page' : undefined} onClick={() => {setReceiptStart('rules');go('settlements');}}>任务结算卡</button>
+              <button aria-current={page === 'settlements' ? 'page' : undefined} onClick={() => go('settlements')}>任务结算卡</button>
               <button aria-current={page === 'directory' ? 'page' : undefined} onClick={() => go('directory')}>会话目录</button>
               <button aria-current={page === 'items' ? 'page' : undefined} onClick={() => { setItemId(''); go('items'); }}>事项</button>
               <button aria-current={page === 'review' ? 'page' : undefined} onClick={() => go('review')}>遗忘审批</button>
@@ -227,7 +226,6 @@ function App() {
           </details>
         </nav>}
         <div className="workspace-tools">
-          {ready&&!!result.pendingSettlementRatings&&<button className="receipt-badge" onClick={()=>{setReceiptStart('cards');go('settlements');}}>待评分 {result.pendingSettlementRatings}</button>}
           {layoutSaveFailed && <small role="status">布局仅在本次生效</small>}
           {ready && !folded && <WorkspaceFocusToggle focused={focused} toggle={toggleWorkspace}/>}
           <span className={'local app-mode' + (ready && result.fixture ? ' demo-mode' : '')}>{ready && result.fixture ? '示例工作区' : '本机工作区'}</span>
@@ -251,7 +249,7 @@ function App() {
         : ready && page === 'hand' ? <HandPage status={result} focusKey={handFocus}
         onConnected={()=>{void window.allDesktop!.getWorkspaceStatus().then(setResult,()=>{});}}
         openItem={(id) => { setItemId(id); go('items'); }} />
-        : ready && page === 'settlements' ? <SettlementsPage key={receiptStart} initialTab={receiptStart}/>
+        : ready && page === 'settlements' ? <SettlementsPage/>
         : ready && page === 'review' ? <ReviewPage lastRefresh={result.lastRefresh} />
         : ready && page === 'items' ? <ItemsPage fixture={result.fixture} key={itemId} initialId={itemId}
         openReviews={() => go('review')} lastRefresh={result.lastRefresh} />

@@ -1,0 +1,184 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#171431">
+  <meta name="description" content="O 是为 AI 重度用户设计的跨工具会话工作台。把散落的会话放回项目，找到上一次停下的地方。">
+  <meta property="og:title" content="O｜把想继续的会话放到手边">
+  <meta property="og:description" content="为同时使用多种 AI 工具的人设计。让工具可以换，项目不用从头再来。">
+  <link rel="icon" href="./o.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="./style.css">
+  <script src="./site.js" defer></script>
+  <title>O｜把想继续的会话放到手边</title>
+</head>
+<body>
+  <a class="skip" href="#main">跳到正文</a>
+  <header class="top" id="top">
+    <div class="shell top-inner">
+      <a href="#top" class="brand" aria-label="O，回到页首">
+        <svg width="26" height="26" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M5.5 19V6.5m0 11c0-4.2 6.5-2.7 6.5-7.4V4m0 15c0-5 6.5-3.4 6.5-8.8V7" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/><circle cx="5.5" cy="20" r="2" fill="currentColor"/><circle cx="12" cy="4" r="2" fill="currentColor"/><circle cx="18.5" cy="7" r="2" fill="currentColor"/></svg><span>O</span>
+      </a>
+      <nav aria-label="站点导航"><a href="#demo">演示</a><a href="#baseline">开发进度</a><a href="#vision">愿景</a></nav>
+    </div>
+  </header>
+  <main id="main">
+    <section class="hero" aria-labelledby="hero-title">
+      <div class="shell hero-inner">
+        <div class="hero-copy">
+          <p class="hero-product"><span>O</span> 跨工具会话工作台</p>
+          <h1 id="hero-title">把想继续的会话，<br>放到手边。</h1>
+          <p class="hero-intro">一个想法在 Grok Bot，代码在 Codex，调试在 DSH。O 把散落的会话放回项目，让你接着做，而不是重新解释一遍。</p>
+          <div class="hero-actions"><a class="button light" href="#demo">试一段会话接续</a><a class="hero-secondary" href="#baseline">看目前做到哪了</a></div>
+        </div>
+        <figure class="hero-map">
+          <svg viewBox="0 0 730 530" role="img" aria-labelledby="map-title map-desc">
+            <title id="map-title">O 的三条工作主线</title><desc id="map-desc">现实世界活动、软件开发与元认知的三条线向前延伸。跨工具会话连接在同一个项目上。</desc>
+            <defs>
+              <pattern id="dots" width="19" height="19" patternUnits="userSpaceOnUse"><circle cx="1" cy="1" r="1" fill="#a8a2db" opacity=".34"/></pattern>
+              <radialGradient id="field"><stop stop-color="#5445a0" stop-opacity=".55"/><stop offset="1" stop-color="#171431" stop-opacity="0"/></radialGradient>
+              <linearGradient id="top-line" x1="0" x2="1"><stop stop-color="#65d5b5" stop-opacity=".12"/><stop offset=".45" stop-color="#9ce4d1"/><stop offset="1" stop-color="#9ce4d1" stop-opacity=".18"/></linearGradient>
+              <linearGradient id="mid-line" x1="0" x2="1"><stop stop-color="#b7a4ff" stop-opacity=".15"/><stop offset=".48" stop-color="#bdacff"/><stop offset="1" stop-color="#bdacff" stop-opacity=".36"/></linearGradient>
+              <linearGradient id="bot-line" x1="0" x2="1"><stop stop-color="#f3c993" stop-opacity=".13"/><stop offset=".52" stop-color="#f3c993"/><stop offset="1" stop-color="#f3c993" stop-opacity=".2"/></linearGradient>
+            </defs>
+            <ellipse cx="395" cy="253" rx="344" ry="247" fill="url(#field)"/>
+            <path d="M2 29h715v433H2z" fill="url(#dots)" opacity=".54"/>
+            <circle cx="470" cy="272" r="112" fill="none" stroke="#c4b7ff" opacity=".17"/>
+            <circle cx="470" cy="272" r="146" fill="none" stroke="#c4b7ff" opacity=".11" stroke-dasharray="2 7"/>
+            <path d="M0 142C147 155 200 96 321 115S479 190 732 83" fill="none" stroke="#7fe1cc" stroke-width="17" opacity=".06"/>
+            <path d="M0 304C150 297 210 235 340 242s160 92 393-51" fill="none" stroke="#b8a3ff" stroke-width="28" opacity=".09"/>
+            <path d="M0 423c150 9 207-85 332-67s183 93 401 16" fill="none" stroke="#efc296" stroke-width="17" opacity=".06"/>
+            <path d="M0 142C147 155 200 96 321 115S479 190 732 83" fill="none" stroke="url(#top-line)" stroke-width="2"/>
+            <path d="M0 304C150 297 210 235 340 242s160 92 393-51" fill="none" stroke="url(#mid-line)" stroke-width="4"/>
+            <path d="M0 423c150 9 207-85 332-67s183 93 401 16" fill="none" stroke="url(#bot-line)" stroke-width="2"/>
+            <path d="M207 121c64 18 73 117 132 121s90 49 131 30c55-26 52-106 107-136M339 242c-46 21 5 82-61 119" fill="none" stroke="#c4b7ff" stroke-dasharray="5 8" stroke-width="1.4" opacity=".56"/>
+            <g class="map-lane">
+              <text x="66" y="112" fill="#a4e6d4">现实世界活动</text><text x="62" y="265" fill="#cabbff">软件开发</text><text x="64" y="390" fill="#f4cda4">元认知</text>
+            </g>
+            <g>
+              <circle cx="207" cy="121" r="7" fill="#171431" stroke="#97e2cd" stroke-width="3"/>
+              <circle cx="278" cy="361" r="6" fill="#171431" stroke="#f4cda4" stroke-width="2.5"/>
+              <circle cx="578" cy="137" r="5" fill="#a5e3d0"/>
+              <circle cx="339" cy="242" r="14" fill="#302850" stroke="#c1aeff" stroke-width="2"/>
+              <text x="339" y="248" text-anchor="middle" fill="#eee7ff" font-size="16">G</text>
+              <circle cx="470" cy="272" r="39" fill="#b5a0ff" opacity=".12"/>
+              <circle cx="470" cy="272" r="25" fill="#d5c6ff" stroke="#f0e9ff" stroke-width="2"/>
+              <path d="m462 267 5 5-5 5m9 0h7" fill="none" stroke="#2a1d56" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"/>
+              <circle cx="630" cy="247" r="13" fill="#302850" stroke="#c1aeff" stroke-width="2"/>
+              <text x="630" y="253" text-anchor="middle" fill="#eee7ff" font-size="16">D</text>
+            </g>
+            <g class="map-label">
+              <text x="305" y="206">Grok Bot</text><text x="609" y="216">DSH</text>
+              <text x="434" y="335" fill="#fff">接着做</text><text x="448" y="358" class="map-sub">Codex</text>
+            </g>
+          </svg>
+          <figcaption>会话从不同工具出发，项目仍连成一条线。</figcaption>
+        </figure>
+      </div>
+    </section>
+
+    <section class="shell problem" aria-labelledby="problem-title">
+      <h2 id="problem-title">订阅越来越多，<br>进度却留在窗口里。</h2>
+      <div class="problem-story">
+        <p>如果你手上有接近十个 AI 订阅，最费时间的往往不是问问题，而是回想：这个方案在哪聊的？后来哪个 Agent 接手了？最近打开的那段，真的是最新进展吗？</p>
+        <p>O 不替换你常用的工具。它提供一个统一入口，把项目、会话和可以核对的进展放在一起。</p>
+      </div>
+    </section>
+
+    <section class="showcase" id="demo" aria-labelledby="demo-title">
+      <div class="shell">
+        <header class="section-head demo-head">
+          <div><h2 id="demo-title">一个项目，几段会话。</h2><p>沿着轨迹走一遍：想法、实现和调试在哪，下一步接哪里。</p></div>
+          <span class="meta-label">交互示例 · 虚构数据</span>
+        </header>
+        <div class="demo-frame">
+          <div class="demo-bar"><div><span class="demo-project">潮汐笔记</span><span class="demo-project-note">跨工具项目</span></div>
+            <div class="ranges" role="group" aria-label="示例时间范围">
+              <button type="button" data-days="5" aria-pressed="true">5 天</button><button type="button" data-days="15" aria-pressed="false">15 天</button><button type="button" data-days="50" aria-pressed="false">50 天</button>
+            </div>
+          </div>
+          <div class="demo-body">
+            <div class="demo-chart" aria-label="示例项目的三条会话轨迹">
+              <svg viewBox="0 0 660 248" preserveAspectRatio="none" aria-hidden="true">
+                <path d="M0 54C156 18 300 77 440 50s160-19 220-12" fill="none" stroke="#b1ddd1" stroke-width="8" opacity=".32"/>
+                <path d="M0 117C154 145 247 101 384 111s182 42 276 20" fill="none" stroke="#cabcf5" stroke-width="14" opacity=".4"/>
+                <path d="M0 196C144 218 260 165 410 191s179 14 250-17" fill="none" stroke="#efcfaa" stroke-width="8" opacity=".42"/>
+                <path d="M0 54C156 18 300 77 440 50s160-19 220-12" fill="none" stroke="#428e7d" stroke-width="2"/>
+                <path d="M0 117C154 145 247 101 384 111s182 42 276 20" fill="none" stroke="#7160c1" stroke-width="2.5"/>
+                <path d="M0 196C144 218 260 165 410 191s179 14 250-17" fill="none" stroke="#ac7548" stroke-width="1.8"/>
+                <path d="M120 39c37 14 21 76 60 84m128-11c-39 10-37 61-69 72" fill="none" stroke="#8f81b6" stroke-width="1.2" stroke-dasharray="4 6"/>
+              </svg>
+              <div class="chart-labels" aria-hidden="true"><span>现实世界活动</span><span>软件开发</span><span>元认知</span></div>
+              <div id="demo-nodes" class="demo-nodes" role="group" aria-label="选择一段示例会话"></div>
+              <p class="chart-note" id="chart-note">最近 5 天</p>
+            </div>
+            <aside class="demo-detail" aria-label="选中会话" aria-live="polite">
+              <p class="detail-meta" id="detail-meta">Codex · 今天</p>
+              <h3 id="detail-title">整理离线草稿逻辑</h3>
+              <p id="detail-progress">已确认：草稿可在断网时保存。待验证：重启后能否恢复。</p>
+              <p class="detail-next" id="detail-next"><strong>建议接续</strong> 在 Codex 原会话继续检查重启恢复。</p>
+            </aside>
+          </div>
+        </div>
+        <p class="demo-caption">O 会区分「已确认的进展」和「最近的活动」。这段演示不会读取你的会话，也不会打开真实工具。</p>
+      </div>
+    </section>
+
+    <section class="shell capabilities" id="baseline" aria-labelledby="baseline-title">
+      <header class="section-head"><div><h2 id="baseline-title">开发版已经能做什么？</h2><p>先解决最常发生的一件事：找到正确的会话，接着推进。</p></div><span class="meta-label">O 桌面实拍 · 示例数据</span></header>
+      <div class="cap-list">
+        <article class="cap-row cap-row--river">
+          <div class="cap-copy"><h3>看见工作主线</h3><p>把现实世界活动、软件开发、元认知放在一张可缩放的河图上。切换 5、15、50 天；跨主线的会话可以相连，而不用拷贝多份。</p></div>
+          <figure class="cap-shot">
+            <a class="cap-image" href="./assets/work-river.png" target="_blank" rel="noopener" aria-label="查看主线河图原图（新标签页）"><img src="./assets/work-river.png" width="2762" height="1702" alt="O 工作主线页面：三条不同颜色的河流上有各工具的会话节点，右上角可切换 5、15、50 天。" loading="lazy" decoding="async"></a>
+            <figcaption>主线河图：同一会话可连到两条主线。<span>点击查看原图 ↗</span></figcaption>
+          </figure>
+        </article>
+        <article class="cap-row cap-row--resume">
+          <div class="cap-copy"><h3>找回原会话</h3><p>在「手边」搜已授权的来源；首页把可能想继续的会话先放到眼前，默认最多三条。Codex、DSH 可按支持的方式回到原会话，Grok Bot 以 Bot 为定位单位，反重力与 Claude 桌面导出按各自条件定位。</p></div>
+          <figure class="cap-shot">
+            <a class="cap-image cap-image--wide" href="./assets/resume-sessions.png" target="_blank" rel="noopener" aria-label="查看会话推荐原图（新标签页）"><img src="./assets/resume-sessions.png" width="2656" height="284" alt="「可能想继续」推荐了三段会话：Codex 和 DSH 可继续，反重力可定位。" loading="lazy" decoding="async"></a>
+            <a class="cap-image cap-image--narrow" href="./assets/resume-sessions-narrow.png" target="_blank" rel="noopener" aria-label="查看窄窗会话推荐原图（新标签页）"><img src="./assets/resume-sessions-narrow.png" width="802" height="1582" alt="O 窄窗推荐区设为显示五条；不同工具的会话提供继续、定位或网页继续入口。" loading="lazy" decoding="async"></a>
+            <figcaption>首页推荐区：根据来源提供「继续」或「定位」入口。<span>点击查看原图 ↗</span></figcaption>
+          </figure>
+        </article>
+        <article class="cap-row cap-row--portrait">
+          <div class="cap-copy"><h3>和常驻总管对话</h3><p>总管默认在手边，可折叠、可改昵称。它能找项目线索、区分已确认的进展，缺信息时主动补问。你可以更新人物卡，确认哪些资料值得让它记住。</p></div>
+          <figure class="cap-shot">
+            <a class="cap-image" href="./assets/steward-chat.png" target="_blank" rel="noopener" aria-label="查看总管对话原图（新标签页）"><img src="./assets/steward-chat.png" width="922" height="1282" alt="O 总管对话的专注模式：总管主动询问下个月的优先事项，并提供可选回答。" loading="lazy" decoding="async"></a>
+            <figcaption>总管对话：可收起工作区专注聊天，遇到信息缺口会主动问。<span>点击查看原图 ↗</span></figcaption>
+          </figure>
+        </article>
+        <article class="cap-row cap-row--portrait">
+          <div class="cap-copy"><h3>把交付和评分留档</h3><p>任务卡可保存成果、耗时、自评和返工。你没另打分时可以用自评计分，但不会冒充人工评价，也不等于已验收。</p></div>
+          <figure class="cap-shot">
+            <a class="cap-image" href="./assets/task-settlement.png" target="_blank" rel="noopener" aria-label="查看交付任务卡原图（新标签页）"><img src="./assets/task-settlement.png" width="1162" height="1622" alt="O 交付记录：示例任务处于第一版待验收，计分 91 标为默认同自评，另有单独评分入口。" loading="lazy" decoding="async"></a>
+            <figcaption>任务卡：默认计分注明「非人工评价」，验收状态单列。<span>点击查看原图 ↗</span></figcaption>
+          </figure>
+        </article>
+      </div>
+
+      <div class="release" aria-labelledby="release-title">
+        <div><h3 id="release-title">哪些还在验证？</h3><p>Windows 开发基线已有。双端好友试用尚未开放。</p></div>
+        <ul><li><strong>总管多模型</strong><span>开发版已接入 DeepSeek、自定义 OpenAI 兼容接口和 Claude。真实供应商与 macOS 实机仍待验。</span></li>
+          <li><strong>原会话自动评分</strong><span>Grok Bot 与 Codex 已做试点。正在设计新版评分账本和离线补收，不是已经全面上线的能力。</span></li>
+          <li><strong>好友内测</strong><span>Windows 与 macOS 要完成各自安装、授权与原会话回跳验证，再开放试用。</span></li></ul>
+      </div>
+    </section>
+
+    <section class="vision" id="vision" aria-labelledby="vision-title">
+      <div class="shell vision-inner">
+        <div><p class="vision-kicker">我们想做到的</p><h2 id="vision-title">工具可以换。<br>项目不用从头来。</h2></div>
+        <div class="vision-copy">
+          <p>理想的总管，不只是知道你在哪聊过什么，还知道你为什么做这个项目、眼下要推进哪一步。能找到依据就说清出处，找不到就问你，不拿猜测当事实。</p>
+          <p>有一天，当你报名一次黑客松，O 能提醒你：你已经有一个适合延续的项目。它也能把不值得长期保留的内容交给你确认后再忘掉，而不是把所有聊天都存一辈子。</p>
+          <p class="vision-note">这部分是愿景，不是现有功能承诺。</p>
+          <a class="button dark" href="#demo">再看会话接续示例</a>
+        </div>
+      </div>
+    </section>
+  </main>
+  <footer class="footer"><div class="shell footer-inner"><a class="brand" href="#top" aria-label="O，回到页首"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M5.5 19V6.5m0 11c0-4.2 6.5-2.7 6.5-7.4V4m0 15c0-5 6.5-3.4 6.5-8.8V7" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/><circle cx="5.5" cy="20" r="2" fill="currentColor"/><circle cx="12" cy="4" r="2" fill="currentColor"/><circle cx="18.5" cy="7" r="2" fill="currentColor"/></svg><span>O</span></a>
+    <p>为同时使用多种 AI 工具的人设计。</p><a class="foot-link" href="#baseline">查看开发状态</a></div></footer>
+</body>
+</html>

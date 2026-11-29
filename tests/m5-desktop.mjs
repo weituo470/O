@@ -39,6 +39,13 @@ async function probe() {
     (await wait(()=>document.querySelector('.more-nav summary'),'更多')).click();
     await click('会话目录');
     await wait(codexRow,'Codex permission');
+    const toggle=await wait(()=>document.querySelector('[aria-label="托盘刷新设置"] input:not(:disabled)'),'tray refresh preference ready');
+    if(toggle.checked) throw new Error('Tray refresh must start off');
+    toggle.click();
+    await wait(async()=>toggle.checked && !toggle.disabled && (await window.allDesktop.sourcePermissions({op:'list'})).trayRefresh===true,'tray preference saved');
+    if((await status()).sources!==0) throw new Error('Tray setting granted a source');
+    toggle.click();
+    await wait(async()=>!toggle.checked && !toggle.disabled && (await window.allDesktop.sourcePermissions({op:'list'})).trayRefresh===false,'tray preference turned off');
     await click('选择目录', codexRow());
     const button = await wait(()=>[...codexRow().querySelectorAll('button')].find(b=>b.textContent==='确认并只读扫描'), 'scope preview');
     button.scrollIntoView({block:'center'});

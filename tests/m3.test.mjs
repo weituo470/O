@@ -9,6 +9,8 @@ import electron from 'electron';
 import { openWorkspace } from '../dist/desktop/main/db/workspace.mjs';
 import { scanIntoIndex, IndexReader } from '../dist/desktop/main/index/store.mjs';
 import { ItemStore } from '../dist/desktop/main/items/store.mjs';
+import {FlowStore} from '../dist/desktop/main/items/flow.mjs';
+import {buildPrompt,prepareBrief} from '../dist/desktop/main/steward.mjs';
 import { makeContinuation, terminalArgs } from '../dist/desktop/main/launch/codex.mjs';
 import { createFixture, ids } from './fixtures/m1.mjs';
 
@@ -17,6 +19,23 @@ const item = (name, tracks = ['software']) => ({
   op: 'create', fields: { name, tracks, intent: '公开演示；后续持续研发。', progress: '已确认：保留原方案。' },
 });
 const identity = ({ provider, profile, nativeId }) => ({ provider, profile, nativeId });
+
+test('local handoff fields distinguish omission and clearing, and never enter automatic model context',()=>{
+  const db=openWorkspace(':memory:');
+  try{
+    const store=new ItemStore(db),base=item('潮汐'),fields=base.fields;
+    const [i]=store.execute({...base,fields:{...fields,nextStep:'handoff-local-sentinel',blocker:'blocker-local-sentinel'}});
+    const old=store.execute({op:'update',id:i.id,fields:{...fields,progress:'有进展'}})[0];
+    assert.equal(old.nextStep,'handoff-local-sentinel');assert.equal(old.blocker,'blocker-local-sentinel');
+    const prompt=buildPrompt(prepareBrief(new FlowStore(db,()=>[]).snapshot(),[],'潮汐'));
+    assert.ok(prompt.includes('潮汐'));assert.doesNotMatch(prompt,/handoff-local-sentinel|blocker-local-sentinel/);
+    assert.throws(()=>store.execute({op:'update',id:i.id,fields:{...fields,blocker:null}}));
+    assert.throws(()=>store.execute({op:'update',id:i.id,fields:{...fields,nextStep:'a'.repeat(4001)}}));
+    const edit=store.execute({op:'update',id:i.id,fields:{...fields,nextStep:'复测',blocker:''}})[0];
+    assert.equal(edit.nextStep,'复测');assert.equal(edit.blocker,'');
+    assert.equal(store.execute({op:'update',id:i.id,fields:{...fields,nextStep:' '}})[0].nextStep,'');
+  }finally{db.close()}
+});
 
 test('A10: explicit handoff survives Grok activity, restart, shared tracks, and linked real-world item', (t) => {
   const f = createFixture();

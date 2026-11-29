@@ -7,6 +7,7 @@ import type {Provider, SourceConfig} from './sources/contracts.mjs';
 import {prepareHistorySource,readHistorySlice,type HistorySession} from './steward-history.mjs';
 import {EvidenceLookup} from './steward-search.mjs';
 import {activeGrokProfile} from './sources/grokbot.mjs';
+import {sourceConsentGenerationKey} from './sources/permissions.mjs';
 import {PROVIDER_NAMES,metadataOnly} from '../shared/desktop.js';
 import type {LocatedEvidence} from './steward-locate.mjs';
 
@@ -22,7 +23,6 @@ type Options={workspace:DatabaseSync;local:DatabaseSync;memory:StewardMemory;sou
   prepare?:typeof prepareHistorySource;read?:typeof readHistorySlice};
 type Job={key:string;grant:string;src?:SourceConfig;provider:Origin;profile:string;nativeId:string;ver:string;archived:boolean;hint?:string;weakHint?:boolean;truncated?:boolean};
 const hash=(...parts:unknown[])=>createHash('sha256').update(JSON.stringify(parts)).digest('hex');
-const keyFor=(s:SourceConfig)=>hash(s.provider,s.profile,process.platform==='win32'?resolve(s.root).toLowerCase():resolve(s.root));
 const labels:Record<Origin,string>={...PROVIDER_NAMES,steward:'总管对话'};
 const fromLive=`FROM session_directory s JOIN index_source a ON a.provider=s.origin AND a.configured_profile=s.configured_profile AND a.active_profile=s.profile
     WHERE a.enabled=1 AND a.status IN ('ready','partial') AND a.last_scan=s.last_seen AND s.origin=? AND s.configured_profile=? AND s.profile=?`;
@@ -36,7 +36,7 @@ export class StewardLearning {
  private jobs=new Map<string,Job>();private inventories=new Map<string,Inv>();
  private names:readonly string[]=[];private enabled=false;
  private live:StatementSync;private active:StatementSync;private remaining:StatementSync;
- private setting:StatementSync;private granted:StatementSync;
+ private setting:StatementSync;private granted:StatementSync;private generation:StatementSync;
  private lookup?:EvidenceLookup;
  constructor(o:Options){
   this.o=o;this.local=o.local;
@@ -47,6 +47,7 @@ export class StewardLearning {
    CREATE INDEX IF NOT EXISTS steward_learn_slice ON steward_learn_job(visible,state,(cursor<>'') DESC,updated,job);`);
   this.setting=this.local.prepare("SELECT value FROM steward_settings WHERE key='learning-v1'");
   this.granted=this.local.prepare("SELECT 1 FROM steward_learn_grant WHERE key=?");
+  this.generation=o.workspace.prepare('SELECT value FROM workspace_meta WHERE key=?');
   this.enabled=this.setting.get()?.value===1;
   this.active=o.workspace.prepare("SELECT active_profile,status FROM index_source WHERE provider=? AND configured_profile=? AND enabled=1");
   this.live=o.workspace.prepare('SELECT s.updated_at,s.compressed,s.archived,s.visibility '+fromLive+' AND s.native_id=?');
@@ -55,13 +56,19 @@ export class StewardLearning {
  private signal(force=false){
   if(!this.stopped&&(force||Date.now()-this.lastNotice>=1250)){this.lastNotice=Date.now();this.o.changed?.();}
  }
+ private sourceKey(s:SourceConfig){
+  // Unversioned body grants cannot prove there was no past disconnect: require
+  // explicit learning consent once on upgrade, without changing the index ID.
+  return hash('body-source-v2',s.provider,s.profile,process.platform==='win32'?resolve(s.root).toLowerCase():resolve(s.root),
+   this.generation.get(sourceConsentGenerationKey(s.provider))?.value??null);
+ }
  private allowedSources(){
   const grants=new Set(this.local.prepare('SELECT key FROM steward_learn_grant').all().map(r=>String(r.key)));
   return this.o.sources().flatMap(src=>{
    if(metadataOnly(src.provider))return [];
    const a=this.active.get(src.provider,src.profile);
    if(typeof a?.active_profile!=='string'||!['ready','partial'].includes(String(a.status)))return [];
-   const active=a.active_profile,sk=keyFor(src),grant=hash(sk,active);
+   const active=a.active_profile,sk=this.sourceKey(src),grant=hash(sk,active);
    return grants.has(grant)?[{src,active,grant}]:[];
   });
  }
@@ -84,7 +91,7 @@ export class StewardLearning {
     const a=this.active.get(src.provider,src.profile);
     // No dormant grant for an unknown account, unready or future source.
     if(typeof a?.active_profile!=='string'||!['ready','partial'].includes(String(a.status)))continue;
-    const sk=keyFor(src);this.local.prepare('INSERT OR IGNORE INTO steward_learn_grant VALUES(?,?,?)').run(hash(sk,a.active_profile),sk,src.provider);
+    const sk=this.sourceKey(src);this.local.prepare('INSERT OR IGNORE INTO steward_learn_grant VALUES(?,?,?)').run(hash(sk,a.active_profile),sk,src.provider);
    }
    if(yes)this.local.prepare("UPDATE steward_learn_job SET state='unread',cursor='',omitted=0,reason='',updated=0,statements=0 WHERE state IN('failed','partial')").run();
    this.local.exec('COMMIT');
@@ -100,7 +107,7 @@ export class StewardLearning {
   for(const r of bound){const key=hash(r.origin,r.profile,r.native_id),set=names.get(key)??new Set<string>();set.add(String(r.name));names.set(key,set);}
   const normalize=(s:string)=>s.normalize('NFKC').trim().toLowerCase();
   const projects=new Map(this.names.map(n=>[normalize(n),n]));
-  const sourceKeys=new Set(this.o.sources().map(keyFor));
+  const sourceKeys=new Set(this.o.sources().map(s=>this.sourceKey(s)));
   const removeGrant=this.local.prepare('DELETE FROM steward_learn_grant WHERE key=?');
   for(const g of this.local.prepare('SELECT key,source_key FROM steward_learn_grant').all())
    if(!sourceKeys.has(String(g.source_key)))removeGrant.run(String(g.key)); // Removing a source revokes its extra body grant.
@@ -141,7 +148,7 @@ export class StewardLearning {
   if(this.setting.get()?.value!==1)return false;
   if(!j.src)return true;
   if(!this.o.sources().some(s=>s.provider===j.provider&&s.profile===j.src!.profile&&s.root===j.src!.root))return false;
-  if(!this.granted.get(j.grant))return false;
+  if(hash(this.sourceKey(j.src),j.profile)!==j.grant||!this.granted.get(j.grant))return false;
   const r=this.live.get(j.provider,j.src.profile,j.profile,j.nativeId);
   return !!r&&revision(r)===j.ver;
  }

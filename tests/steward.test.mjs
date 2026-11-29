@@ -238,7 +238,7 @@ if (process.versions.electron) {
       const path=join(dir,'manager.sqlite');
       const a=new StewardStore(path);
       assert.equal(a.enabled(),false);a.enable(true);
-      assert.equal(a.nickname(),'ALL');a.rename(' 小舟 ');
+      assert.equal(a.nickname(),'O');a.rename(' 小舟 ');
       assert.throws(()=>a.rename('a\nb'));
       a.append('样本',{reply:'我在',sessionKey:'invented'},{recent:[],question:'样本',projects:[]});
       a.db.close();

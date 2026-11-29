@@ -11,9 +11,9 @@ async function main(){
  const dir=realpathSync(process.argv[3]),base=realpathSync(join(process.env.LOCALAPPDATA,'Programs','ALL','versions')),part=relative(base,dir);
  if(isAbsolute(part)||part!==basename(part)||!/^ALL-\d+\.\d+\.\d+-win-(?:x64|arm64)-[\da-f]{10}$/u.test(part))throw Error('Not a managed release.');
  const code=join(dir,'resources','app'),pkg=JSON.parse(readFileSync(join(code,'package.json'),'utf8'));
- if(pkg.name!=='all-desktop')throw Error('Not ALL.');
+ if(pkg.name!=='o-desktop')throw Error('Not O.');
  const {configureDesktop,startDesktop}=await import(pathToFileURL(join(code,'dist','desktop','main','desktop.mjs')).href);
- app.setName('ALL');configureDesktop(resolve(process.env.APPDATA,'ALL'));
+ app.setName('O');configureDesktop(resolve(process.env.APPDATA,'ALL'));
  if(!app.requestSingleInstanceLock())throw Error('ALL already in use; not starting another learner.');
  const port={register:()=>false,unregister:()=>{}};
  const {win}=await startDesktop({show:false,shortcutPort:port,stewardShortcutPort:port});

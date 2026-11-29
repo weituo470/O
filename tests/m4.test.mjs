@@ -229,7 +229,7 @@ async function boot(exe, data, home, demo = true) {
 function sendGlobal(key) {
   const keys = { 'Ctrl+Alt+Space': [0x11, 0x12, 0x20], 'Ctrl+Alt+J': [0x11, 0x12, 0x4a], 'Ctrl+Shift+Space': [0x11, 0x10, 0x20] };
   const codes = keys[key];
-  if (!codes) throw new Error('No ALL hotkey registered');
+  if (!codes) throw new Error('No O hotkey registered');
   const system = process.env.SystemRoot;
   const script = `Add-Type @"
 using System.Runtime.InteropServices;
@@ -277,7 +277,7 @@ public static class A15Window {
       var text=new StringBuilder(256);GetClassName(h,text,256);
       if(text.ToString()!="Chrome_WidgetWin_1") return true;
       text.Clear();GetWindowText(h,text,256);
-      if(text.ToString()!="ALL") return true;
+      if(text.ToString()!="O") return true;
       match=match==null ? h.ToInt64()+":"+(IsWindowVisible(h)?"visible":"hidden") : "ambiguous";
       return true;
     },IntPtr.Zero);
@@ -311,7 +311,7 @@ test('A15 and A13 real Windows: archive extract, offline UI workflow, global wak
   });
   assert.ifError(tar.error);
   assert.equal(tar.status, 0, tar.stderr);
-  const exe = join(unpack, latest.name, 'ALL.exe');
+  const exe = join(unpack, latest.name, 'O.exe');
   const data = join(base, 'package-data');
   const home = join(base, 'fake-home');
   for (const folder of [home, join(home, 'Roaming'), join(home, 'Local')]) mkdirSync(folder, { recursive: true });
@@ -442,15 +442,15 @@ test('A15 and A13 real Windows: archive extract, offline UI workflow, global wak
     } finally {
       regular.clean();
       if (guidedClicked) {
-        // Only the guided child of this unique test archive, never the user's ALL.exe.
+        // Only the guided child of this unique test archive, never the user's O.exe.
         const close = spawnSync('pwsh.exe',['-NoProfile','-NonInteractive','-Command', `
-          $demo = @(Get-CimInstance Win32_Process -Filter "Name='ALL.exe'" | Where-Object {
+          $demo = @(Get-CimInstance Win32_Process -Filter "Name='O.exe'" | Where-Object {
             $_.ExecutablePath -eq $env:QA_GUIDED_EXE -and $_.CommandLine -match '(?:^| )--guided-demo(?: |$)' -and $_.CommandLine -notmatch '--type=' })
           if ($demo.Count -ne 1) { throw 'Expected exactly one isolated guided process' }
           $p = Get-Process -Id $demo[0].ProcessId
           try {
             for ($i=0; $i -lt 40 -and $p.MainWindowHandle -eq 0; $i++) { Start-Sleep -Milliseconds 100; $p.Refresh() }
-            if (!$p.MainWindowHandle -or $p.MainWindowTitle -ne 'ALL') { throw 'Guided demo never became visible' }
+            if (!$p.MainWindowHandle -or $p.MainWindowTitle -ne 'O') { throw 'Guided demo never became visible' }
             $p.CloseMainWindow()
             if (!$p.WaitForExit(4000)) { throw 'Guided demo did not exit after closing' }
           } finally { if (!$p.HasExited) { $p.Kill() } }`],
@@ -460,5 +460,5 @@ test('A15 and A13 real Windows: archive extract, offline UI workflow, global wak
       }
     }
   } finally { app.clean(); }
-  t.diagnostic(`validated archive SHA-256 ${latest.sha256}; extracted ALL.exe; offline workflow, hotkey mode: ${hotkeyMode}, graceful restart, binding/pin persistence; normal startup has zero sources`);
+  t.diagnostic(`validated archive SHA-256 ${latest.sha256}; extracted O.exe; offline workflow, hotkey mode: ${hotkeyMode}, graceful restart, binding/pin persistence; normal startup has zero sources`);
 });

@@ -31,6 +31,12 @@ function ItemEditor({ initial, onSave, onCancel, busy }: {
       <label htmlFor="item-progress">上次确认的进展</label>
       <textarea id="item-progress" value={draft.progress} maxLength={4000}
         onChange={(e) => setDraft({ ...draft, progress: e.target.value })} />
+      <label htmlFor="item-next">下一步 <small>选填</small></label>
+      <textarea id="item-next" value={draft.nextStep??''} maxLength={4000} placeholder="下次回来，先做哪一件事？"
+        onChange={(e) => setDraft({ ...draft, nextStep: e.target.value })} />
+      <label htmlFor="item-blocker">当前阻碍 <small>选填</small></label>
+      <textarea id="item-blocker" value={draft.blocker??''} maxLength={4000} placeholder="例如：等对方确认试用时间"
+        onChange={(e) => setDraft({ ...draft, blocker: e.target.value })} />
       <div className="actions"><button disabled={busy || !draft.name.trim() || !draft.tracks.length}>保存事项</button>
         <button type="button" className="quiet" onClick={onCancel}>取消</button></div>
     </form>
@@ -141,8 +147,10 @@ export function ItemsPage({ lastRefresh, initialId = '', openReviews, fixture = 
           <div className="details">
             <p className="item-track-label">{item.tracks.map((t) => TRACK_NAMES[t]).join(' / ')}</p>
             <dl><dt>为什么做</dt><dd>{item.intent || '尚未记录'}</dd>
-              <dt>上次确认的进展</dt><dd>{item.progress || '尚未记录'}</dd></dl>
-            <button className="quiet" onClick={() => setEditing('edit')}>编辑意图与进展</button>
+              <dt>上次确认的进展</dt><dd>{item.progress || '尚未记录'}</dd>
+              <dt>下一步</dt><dd>{item.nextStep || '尚未记录'}</dd>
+              <dt>当前阻碍</dt><dd>{item.blocker || '尚未记录'}</dd></dl>
+            <button className="quiet" onClick={() => setEditing('edit')}>编辑事项</button>
             <button className="quiet" disabled={busy || item.closed} onClick={() => void save(
               { op: 'hand', id: item.id, enabled: !item.atHand }, item.atHand ? '已从手边收起，仍可搜索。' : '已放到手边。'
             )}>{item.atHand ? '从手边收起' : '放到手边'}</button>
@@ -232,7 +240,7 @@ export function ItemsPage({ lastRefresh, initialId = '', openReviews, fixture = 
               item.closed ? '已重新打开事项。' : '已关闭事项。未标为保留的临时笔记进入遗忘审批。')}>
               {item.closed ? '重新打开事项' : '关闭事项'}
             </button>
-            {confirm ? <div className="actions"><p>仅删除 ALL 里的事项，不会删除原会话。</p>
+            {confirm ? <div className="actions"><p>仅删除 O 里的事项，不会删除原会话。</p>
               <button className="danger" disabled={busy} onClick={() => void save(
                 { op: 'remove', id: item.id }, '事项已删除。')}>确认删除事项</button>
               <button className="quiet" onClick={() => setConfirm(false)}>取消</button>

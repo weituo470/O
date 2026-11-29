@@ -10,7 +10,7 @@ export class RefreshLoop {
   failed = false;
   get busy() { return this.pending !== undefined; }
 
-  constructor(private path: string, private sources: readonly SourceConfig[]) {}
+  constructor(private path: string, private sources: readonly SourceConfig[],private committed?:()=>void) {}
 
   activate(inForeground: () => boolean, intervalMs = 60_000) {
     if (this.stopped || this.timer) return;
@@ -39,6 +39,7 @@ export class RefreshLoop {
       this.failed = !ok;
       this.pending = undefined;
       this.worker = undefined;
+      if(ok&&!this.stopped&&!this.paused)try{this.committed?.();}catch{/* a reminder must never break indexing */}
       return ok;
     });
     return this.pending;

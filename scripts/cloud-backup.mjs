@@ -26,10 +26,13 @@ const required = {
 
 function check(db, full) {
   db.exec('PRAGMA trusted_schema=OFF; PRAGMA query_only=ON; PRAGMA busy_timeout=5000');
-  if (![5,6].includes(db.prepare('PRAGMA user_version').get().user_version))
-    throw new Error('Unsupported ALL schema; expected v5 or v6.');
+  const v=db.prepare('PRAGMA user_version').get().user_version;
+  if (![5,6,7,8].includes(v)) throw new Error('Unsupported O schema; expected v5–v8.');
   const tables = new Set(db.prepare("SELECT name FROM sqlite_schema WHERE type='table'").all().map(r => r.name));
-  for (const [table, columns] of Object.entries(required)) {
+  const expected={...required};
+  if(v>=7)expected.flow_track_override=[...required.flow_track_override,'secondary_mask'];
+  if(v>=8)expected.work_item=[...required.work_item,'next_step','blocker'];
+  for (const [table, columns] of Object.entries(expected)) {
     if (!tables.has(table)) throw new Error('Not an ALL workspace.');
     const names = new Set(db.prepare('SELECT name FROM pragma_table_info(?)').all(table).map(r => r.name));
     if (columns.some(c => !names.has(c))) throw new Error('Not an ALL workspace.');
@@ -167,6 +170,6 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     if (cmd === 'keygen') await keygen(values.key);
     else if (cmd === 'pack') await pack(values.db, values.key, values.out);
     else await restore(values.in, values.key, values.out);
-    console.log(cmd === 'keygen' ? 'Recovery key created locally.' : 'OK: ALL bundle v1 / SQLite schema v5 or v6 / ' + cmd);
+    console.log(cmd === 'keygen' ? 'Recovery key created locally.' : 'OK: ALL bundle v1 / SQLite schema v5–v8 / ' + cmd);
   } catch (e) { console.error('ALL backup failed:', e.message); process.exitCode = 1; }
 }
