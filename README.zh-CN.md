@@ -2,9 +2,11 @@
 
 **工具可以换，项目不用从头再来。**
 
-### [打开产品介绍与交互演示 →](https://weituo470.github.io/O/)
+### [Live Demo](https://weituo470.github.io/O/)
 
-[English](README.md) · 简体中文 · [发布记录](https://github.com/weituo470/O/releases)
+[Roadmap](docs/ROADMAP.md) · [Status](STATUS.md) · [Releases](https://github.com/weituo470/O/releases)
+
+[English](README.md) · 简体中文
 
 O（原名 ALL）是给同时使用多款 AI 工具的人做的本机会话工作台。它把已授权来源的会话放回同一个项目，帮你看清上次做到哪、该回哪个工具继续。
 
@@ -35,7 +37,7 @@ pnpm install --frozen-lockfile
 pnpm dev:fixture
 ```
 
-[开发入口](START-HERE.md) · [研发路线图](docs/ROADMAP.md) · [开发与验收状态](STATUS.md)
+[开发入口](START-HERE.md)
 
 不支持 Node 20：源码和测试使用 Node 内置的 SQLite 与 Zstandard API。
 

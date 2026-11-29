@@ -2,9 +2,11 @@
 
 **Switch AI tools without starting your project over.**
 
-### [Open the product tour and interactive demo →](https://weituo470.github.io/O/)
+### [Live Demo](https://weituo470.github.io/O/)
 
-English · [简体中文](README.zh-CN.md) · [Releases](https://github.com/weituo470/O/releases)
+[Roadmap](docs/ROADMAP.md) · [Status](STATUS.md) · [Releases](https://github.com/weituo470/O/releases)
+
+English · [简体中文](README.zh-CN.md)
 
 O (formerly ALL) is a local desktop workspace for people who use multiple AI tools. It brings sessions from sources you authorize into one project view, so you can see where you left off and return to the original tool.
 
@@ -35,7 +37,7 @@ pnpm install --frozen-lockfile
 pnpm dev:fixture
 ```
 
-[Developer guide](START-HERE.md) · [Roadmap](docs/ROADMAP.md) · [Development and test status](STATUS.md)
+[Developer guide](START-HERE.md)
 
 Node 20 is not supported: the desktop source and tests use built-in SQLite and Zstandard APIs.
 
