@@ -119,6 +119,30 @@ test('without curated items, an exact distinctive workspace label in another too
   } finally {db.close();}
 });
 
+test('distinct same-named folders cannot converge on an unbound namesake item; explicit bindings still win', () => {
+  const {db,session,items,item,flow}=fixture();
+  try {
+    const target=item('潮汐工坊',['software']);
+    const left='C:/North/潮汐工坊',right='D:/South/潮汐工坊';
+    const a=session(30,'codex','开发登录接口',left);
+    assert.equal(lookup(flat(flow.snapshot()),a).p.itemId,target,'unique basename still helps identify an item');
+    const b=session(31,'dsh','潮汐工坊：线下活动',right);
+    const peer=session(32,'grokbot','准备线下活动',left);
+    const snapshot=()=>flat(flow.snapshot());
+    let rows=snapshot();
+    const leftId=lookup(rows,a).p.canonicalId,rightId=lookup(rows,b).p.canonicalId;
+    assert.match(leftId,/^workspace:/);assert.match(rightId,/^workspace:/);
+    assert.notEqual(leftId,rightId,'two observed absolute paths, even when one title repeats the basename');
+    assert.equal(lookup(rows,peer).p.canonicalId,leftId);
+    items.execute({op:'bind',id:target,session:a});
+    rows=snapshot();
+    assert.equal(lookup(rows,a).s.reason,'bound');
+    assert.equal(lookup(rows,a).p.canonicalId,'item:'+target);
+    assert.equal(lookup(rows,peer).p.itemId,target,'the binding can corroborate its own exact directory');
+    assert.equal(lookup(rows,b).p.canonicalId,rightId,'the binding must not leak across same-named paths');
+  } finally {db.close();}
+});
+
 test('thousands of synthetic observations and project labels do not require an all-pairs title scan; read errors roll back', (t) => {
   const {session,db,flow}=fixture();
   try {

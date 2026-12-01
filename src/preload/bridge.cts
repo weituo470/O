@@ -4,6 +4,8 @@ import type { DesktopBridge } from '../shared/desktop.js';
 // Sandboxed preload does not load local JS modules. Keep a narrow allowlist
 // of named operations; renderer cannot open directories or choose IPC channels.
 const bridge: DesktopBridge = {
+  openLoops: (command) => ipcRenderer.invoke('all:open-loops', command),
+  openLoopCount: () => ipcRenderer.invoke('all:open-loops',{op:'count'}),
   getWorkspaceStatus: () => ipcRenderer.invoke('all:workspace-status'),
   refreshDirectory: () => ipcRenderer.invoke('all:refresh-directory'),
   searchTitles: (query) => ipcRenderer.invoke('all:search-titles', query),

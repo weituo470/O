@@ -13,6 +13,13 @@ const readScope: Record<Provider,string> = {
   claude:'仅读取你已下载的 Claude Chat 导出；不登录云端或保存正文。',
 };
 
+const handClock = new Intl.DateTimeFormat('zh-CN',{year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'});
+function ActivityTime({value}:{value:string|null}){
+  const stamp=value?Date.parse(value):NaN;
+  return Number.isFinite(stamp)?<time className="hand-time" dateTime={value!} title={'最后活动（本地时间）：'+handClock.format(stamp)}>{handClock.format(stamp)}</time>
+    :<span className="hand-time">时间未知</span>;
+}
+
 function HandSearchScope({visible, status, onConnected}:{
   visible:boolean; status:WorkspaceStatus; onConnected:()=>void;
 }){
@@ -81,6 +88,7 @@ export function HandPage({ openItem, focusKey, status, onConnected }: {
   const [shortcut, setShortcut] = useState<ShortcutStatus>();
   const [note, setNote] = useState('');
   const input = useRef<HTMLInputElement>(null);
+  const scroll = useRef<HTMLDivElement>(null);
   const bridge = window.allDesktop!;
   useEffect(() => {
     input.current?.focus();
@@ -91,13 +99,21 @@ export function HandPage({ openItem, focusKey, status, onConnected }: {
     const timer = setTimeout(() => {
       void Promise.all([bridge.workItems({ op: 'list', query, track: null, onlyAtHand: !query.trim() }),
         bridge.searchTitles(query)]).then(([next, rows]) => {
-        if (live) { setItems(next); setSessions(rows.slice(0, query.trim() ? 20 : 5)); setSearchPhase('settled'); }
+        if (live) { setItems(next); setSessions(rows); setSearchPhase('settled'); }
       }, () => { if (live) { setItems([]); setSessions([]); setSearchPhase('error'); } });
     }, 100);
     return () => { live = false; clearTimeout(timer); };
   }, [bridge, lastRefresh, status.sources, refreshing, query, focusKey]);
   const count = items.length + sessions.length;
   const selected = Math.min(cursor, Math.max(count - 1, 0));
+  useEffect(()=>{
+    const view=scroll.current, active=view?.querySelector<HTMLElement>('[data-highlighted="true"]');
+    if(!view||!active||input.current!==document.activeElement)return;
+    const bounds=view.getBoundingClientRect(),row=active.getBoundingClientRect();
+    if(row.bottom>bounds.bottom)view.scrollTop+=row.bottom-bounds.bottom;
+    else if(row.top<bounds.top)view.scrollTop-=bounds.top-row.top;
+  },[selected]);
+  useEffect(()=>{if(scroll.current)scroll.current.scrollTop=0;},[query,focusKey]);
 
   return <section className="hand-page" aria-labelledby="hand-heading">
     <h1 id="hand-heading">手边</h1>
@@ -119,27 +135,32 @@ export function HandPage({ openItem, focusKey, status, onConnected }: {
       }} />
     <div className="results-note" aria-live="polite">
       {searchPhase==='error'?'暂时无法读取本地索引，请刷新后重试。':query.trim() ? (count ? `找到 ${items.length} 个事项，显示 ${sessions.length} 条会话` : searchPhase==='pending'?'正在搜索…':refreshing?'正在刷新索引，结果会自动更新。':'当前索引中没有匹配结果。')
-        : count ? '置顶事项和最近的会话' : '接入来源后，最近的会话会自动出现在这里。'}
+        : searchPhase==='pending'?'正在读取最近会话…':count?'跨工具按最后活动时间倒序，最新在前。':status.sources?'当前索引中还没有会话。':'接入来源后，最近的会话会自动出现在这里。'}
     </div>
     {!fixture && query.trim() && <HandSearchScope visible={searchPhase==='settled' && !count}
       status={status} onConnected={onConnected}/>}
-    <ul className="item-list" aria-label="手边与搜索结果">
+    <div className="hand-result-scroll" ref={scroll}>
+      {!!items.length && <h2 className="hand-group-label">{query.trim()?'匹配事项':'置顶事项'} <span>{items.length}</span></h2>}
+      {!!items.length && <ul className="item-list" aria-label={query.trim()?'匹配事项':'置顶事项'}>
       {items.map((item, index) => <li key={item.id}>
         <button className="item-entry" data-highlighted={index === selected} onClick={() => openItem(item.id)}>
           <strong>{item.name}</strong>
           <small>{item.tracks.map((t) => TRACK_NAMES[t]).join(' / ')}{item.closed ? ' · 已关闭' : !item.atHand ? ' · 已收起' : ''}</small>
         </button>
-      </li>)}
+      </li>)}</ul>}
+      {!!sessions.length && <h2 className="hand-group-label">{query.trim()?'匹配会话':'最近会话'} <span>{sessions.length}</span></h2>}
+      <ul className="item-list" aria-label={query.trim()?'匹配会话':'最近会话'}>
       {sessions.map((row, index) => <li key={JSON.stringify([row.provider,row.profile,row.nativeId])}>
         <ContinuationControl variant="hand" compact session={row} fixture={fixture}
           run={act => bridge.continueSession({provider:row.provider,profile:row.profile,nativeId:row.nativeId},act)}
           renderPrimary={({label,disabled,click}) => <button className="item-entry" id={'hand-session-'+index}
             disabled={disabled} data-highlighted={index + items.length === selected} onClick={click}>
-            <strong>{sessionTitle(row)}</strong>
+            <span className="hand-title-line"><strong>{sessionTitle(row)}</strong><ActivityTime value={row.updatedAt}/></span>
             <small>{sourceNames[row.provider]}{row.stale ? ' · 上次收录' : ''} · {label}</small>
           </button>}/>
       </li>)}
-    </ul>
+      </ul>
+    </div>
     <div className="hand-settings">
       {shortcut && <label>唤起快捷键
         <select value={shortcut.preferred} onChange={(e) => {

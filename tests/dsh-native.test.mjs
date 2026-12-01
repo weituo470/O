@@ -134,6 +134,62 @@ if(process.argv[2]==='--private-worker'){
     assert.equal(await s(start+gate('FOCUS')+"[Console]::WriteLine('SELECTED')",()=>++n<=2),'unconfirmed');
     assert.equal(await s(start+gate('FOCUS')+"[Console]::WriteLine('SELECTED')",()=>false),'absent');
   });
+ test('tray wake policy: only explicitly open ONE hidden eligible owner, never dispatch on ambiguous or changed HWND (no real Windows calls)',{skip:!windows},()=>{
+   // Reuse the actual production selection + dispatch policy; replace handles and activation with in-memory doubles.
+   const section=(start,end)=>{
+     const a=dshNativeProbeScript.indexOf(start),b=dshNativeProbeScript.indexOf(end,a+start.length);
+     assert.ok(a>=0&&b>a);return dshNativeProbeScript.slice(a,b);
+   };
+   const selection=section(' function Window {',' function RequestKnownDesktop {');
+   const launcher=section(' function RequestKnownDesktop {',' $rootLabel=');
+   assert.match(launcher,/\$startInfo\.FileName=\$binary/);assert.match(launcher,/UseShellExecute=\$false/);
+   assert.doesNotMatch(launcher,/startInfo\.Arguments|Start-Process|dsh:\/\//i);
+   const branch=section(' $w=Window','\n $group=BridgeGroup $w');
+   const script=String.raw`
+class DshOwnedWindow {
+ static [int[]]$all
+ static [int[]]$visibleHandles
+ static [bool]$allowedWindow
+ static [IntPtr[]] MatchWindows([int[]]$ids,[bool]$visibleOnly){if($visibleOnly){return [IntPtr[]][DshOwnedWindow]::visibleHandles};return [IntPtr[]][DshOwnedWindow]::all}
+ static [bool] Enabled([IntPtr]$h){return [DshOwnedWindow]::allowedWindow}
+ static [bool] Visible([IntPtr]$h){return [DshOwnedWindow]::visibleHandles -contains $h.ToInt32()}
+}
+$ErrorActionPreference='Stop'
+function Processes{if($script:present){42}}
+function BridgeGroup($h){return ($h -ne [IntPtr]::Zero)}
+function Quit($s){throw $s}
+function Gate($n){$script:g=$n;if($script:race){[DshOwnedWindow]::all=@(8)}}
+function RequestKnownDesktop{$script:c++;$script:present=$true;[DshOwnedWindow]::visibleHandles=@($script:after);[DshOwnedWindow]::all=@($script:after)}
+`+selection+`
+function Run($spec){
+  $script:g='none';$script:c=0;$script:present=$spec.present;$script:race=$spec.race;$script:after=$spec.after
+  $env:ALL_DSH_NATIVE_START=if($spec.allow){'1'}else{'0'}
+  [DshOwnedWindow]::allowedWindow=$spec.enabled;[DshOwnedWindow]::all=$spec.a;[DshOwnedWindow]::visibleHandles=$spec.v
+  try{`+branch+`; $result=if($w -eq [IntPtr]::Zero){'absent'}else{'ready'}}catch{$result=$_.Exception.Message}
+  [Console]::WriteLine("$($spec.name):$script:g/$script:c/$result")
+}
+foreach($n in 'tray','cold','disabled','multi','modal','race','new-hwnd','no-authorization','no-hwnd','visible'){
+  $s=@{name=$n;present=$true;race=$false;after=7;allow=$true;enabled=$true;a=@(7);v=@()}
+  switch($n){
+    cold {$s.present=$false;$s.a=@()} disabled {$s.enabled=$false}
+    multi {$s.a=@(7,8)} modal {$s.v=@(7);$s.enabled=$false} race {$s.race=$true}
+    'new-hwnd' {$s.after=9} 'no-authorization' {$s.allow=$false} 'no-hwnd' {$s.a=@()} visible {$s.v=@(7)}
+  };Run $s
+}`;
+   const run=execFileSync(ps,['-NoProfile','-NonInteractive','-EncodedCommand',Buffer.from(script,'utf16le').toString('base64')],
+     {windowsHide:true,encoding:'utf8',timeout:10000});
+   assert.deepEqual(run.trim().split(/\r?\n/),['tray:WAKE/1/ready','cold:START/1/ready','disabled:none/0/ABSENT','multi:none/0/ABSENT',
+     'modal:none/0/ABSENT','race:WAKE/0/ABSENT','new-hwnd:WAKE/1/ABSENT','no-authorization:none/0/absent','no-hwnd:none/0/ABSENT','visible:none/0/ready']);
+ });
+ test('wake gate is opt-in, single-use and not a session receipt (synthetic pipes only)',{skip:!windows},async()=>{
+   const gate=n=>"[Console]::WriteLine('"+n+"');if([Console]::ReadLine() -cne 'go'){[Console]::WriteLine('ABSENT');exit};";
+   const ack=gate('EDIT')+gate('INVOKE')+"[Console]::WriteLine('DISPATCH');"+gate('FOCUS')+"[Console]::WriteLine('SELECTED')";
+   const run=(s,allow,active=()=>true)=>runDshBridgeProbe(ps,s,{...process.env,ALL_DSH_NATIVE_START:allow?'1':'0'},active,5000);
+   assert.equal(await run(gate('WAKE')+ack,true),'selected');assert.equal(await run(gate('WAKE')+ack,false),'absent');
+   assert.equal(await run(gate('WAKE')+ack,true,()=>false),'absent');
+   assert.equal(await run(gate('WAKE')+gate('START')+ack,true),'absent');
+   assert.equal(await run(gate('WAKE')+"[Console]::WriteLine('SELECTED')",true),'absent');
+ });
  test('private Windows desktop: real React plugin expands and opens exact IDs despite identical titles; wrong root / forged ACK / revoked gate fail closed',
  {skip:!windows || process.env.ALL_DSH_NATIVE_LIVE!=='1',timeout:65000},()=>{
    const qa=join(base,'.local','qa');mkdirSync(qa,{recursive:true});const dir=mkdtempSync(join(qa,'dsh-private-'));

@@ -14,6 +14,10 @@ if (process.versions.electron) {
     const live=process.env.ALL_STEWARD_QA_LIVE==='1';
     let fire;
     const calls=[];
+    if(!live)app.on('browser-window-created',(_,w)=>{
+      w.setSkipTaskbar(true);w.setIgnoreMouseEvents(true);w.setOpacity(0);
+      w.show=()=>w.showInactive();w.focus=()=>{};
+    });
     app.on('web-contents-created',(_,wc)=>wc.on('console-message',event=>{
       if(event.level==='error')console.error('renderer:',event.message);
     }));
@@ -62,7 +66,7 @@ if (process.versions.electron) {
     await send('以后叫我青竹');
     await until(()=>inspect(win,()=>document.body.innerText.includes('以后我叫你青竹')));
     assert.equal(calls.length,0);
-    await inspect(win,()=>document.querySelector('.steward-options button[aria-expanded]').click());
+    await inspect(win,()=>document.querySelector('.steward-options .steward-card-trigger').click());
     await until(()=>inspect(win,()=>!!document.querySelector('.person-card-edit-profile')));
     await inspect(win,()=>document.querySelector('.person-card-edit-profile').click());
     await until(()=>inspect(win,()=>document.querySelector('#steward-address')?.value==='青竹'));

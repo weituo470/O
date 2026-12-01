@@ -4,6 +4,11 @@ import { existsSync,mkdirSync } from 'node:fs';
 import { isAbsolute, join, relative, sep, win32 } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { homedir } from 'node:os';
+import {OpenLoopService,openLoopQuestion} from './open-loop-service.mjs';
+import {ArtifactAccess} from './steward-artifact-access.mjs';
+import {defaultEvidenceDir,writeEvidencePng} from './evidence-export-file.mjs';
+import {renderEvidencePng} from './evidence-png.mjs';
+import {artifactIntent} from './steward-artifacts.mjs';
 
 import { CONTINUE_CHANNEL, FLOW_CHANNEL, FLOW_CONTINUE_CHANNEL, FLOW_TRACK_CHANNEL, HAND_CHANNEL, HAND_REQUESTED, ITEMS_CHANNEL, REFRESH_CHANNEL,
   REVIEW_CHANNEL, SEARCH_CHANNEL, SOURCES_CHANNEL, STATUS_CHANNEL, STEWARD_CHANNEL, STEWARD_FOCUS, STEWARD_CHANGED, STEWARD_SHORTCUT } from '../shared/desktop.js';
@@ -31,7 +36,9 @@ import { readStewardCatalog } from './steward-models.mjs';
 import {ApiConnectionStore, callStewardApi, StewardApiError, type ApiFetch} from './steward-api.mjs';
 import {API_NAMES, type ApiSettings} from '../shared/steward-api.js';
 import {isEvidenceQuestion} from './steward-search.mjs';
-import {locateProjectTerm,locateProjectReply} from './steward-locate.mjs';
+import {locateProjectQuery,locateProjectReply,locateAsksDevelopmentProgress} from './steward-locate.mjs';
+import {lookupScope} from './steward-locate-context.mjs';
+import {aliasClues,localPlanningOnly,prepareLookupBrief,validatedLookupAliases,validatedLookupTerms,type LookupEvidence} from './steward-grounded.mjs';
 import {handoffQuery,handoffBrief} from './steward-handoff.mjs';
 import {HandoffReminder} from './handoff-reminder.mjs';
 import { StewardMemory, selectMemory, recallOpportunity } from './steward-memory.mjs';
@@ -41,6 +48,8 @@ import { buildPortfolio, portfolioReply, portfolioIntent } from './steward-portf
 import { StewardInquiry, type Inquiry } from './steward-inquiry.mjs';
 import {portraitIntent,portraitReply,exchangeExposesGap} from './steward-portrait.mjs';
 import { StewardLearning } from './steward-learning.mjs';
+import {StewardTimeline,projectTimelineScope,type TimelineScope} from './project-timeline-service.mjs';
+import {parseTimelineCommand} from '../shared/project-timeline.js';
 import { registeredSources,addRegistered, type ProjectSourceReport } from './steward-project-sources.mjs';
 import { SettlementService } from './settlement-service.mjs';
 import {decodeChatMedia} from './chat-media.mjs';
@@ -116,9 +125,12 @@ export async function startDesktop(options: {
   show?: boolean;
   io?: Partial<DesktopIO>;
   sources?: readonly SourceConfig[];
+  openLoopDesktop?: string; // trusted isolated integration tests only
+  evidenceExportDir?: string; // main-process only, isolated QA
   fixtureSources?: readonly SourceConfig[];
   shortcutPort?: ShortcutPort;
   sourcePicker?: (provider: Provider) => Promise<string | null>;
+  artifactFixture?:{confirm:()=>Promise<boolean>;reveal:(path:string)=>void}; // isolated main-process QA
   sourceDefaults?: Partial<Record<Provider,string>>; // trusted main-process fixtures only
   policyHome?: string; // trusted main-process fixtures only, never accepted over IPC
   launchPorts?: ReturnType<typeof defaultLaunchPorts>;
@@ -151,6 +163,16 @@ export async function startDesktop(options: {
   const configured = new SourceRegistry(db, provider => starts[provider]);
   const fixed = options.fixtureSources ?? options.sources;
   const getSources = () => fixed ?? configured.enabled();
+  const artifactAccess=new ArtifactAccess(db,getSources,()=>reader.artifactSessions());
+  const isStewardArtifactLookup=(input:string)=>!!artifactIntent(input);
+  const retrieveStewardArtifacts=(input:string,terms?:readonly string[])=>artifactAccess.find(input,terms);
+  const latestArtifactInput=()=>{
+    const st=store(),text=String(st.db.prepare("SELECT text FROM steward_message WHERE role='user' ORDER BY id DESC LIMIT 1").get()?.text??''),nick=st.nickname();
+    return text.startsWith(nick)?text.slice(nick.length).replace(/^[，,：:\s]+/u,''):text;
+  };
+  // A redirected/missing OS KnownFolder must disable only the optional mirror, never app startup.
+  const loopDesktop=options.openLoopDesktop??(fixed?app.getPath('userData'):(()=>{try{return app.getPath('desktop');}catch{return '';}})());
+  const openLoops = new OpenLoopService({db,sources:getSources,desktop:loopDesktop});
   const receiptPath=join(app.getPath('userData'),'settlement.sqlite');
   const policyHome=options.policyHome??(fixed?join(app.getPath('userData'),'isolated-agent-profiles'):undefined);
   let receipts:SettlementService|undefined;
@@ -206,6 +228,7 @@ export async function startDesktop(options: {
   let panelReady: Promise<void> | undefined;
   let steward: StewardStore | undefined;
   let stewardPending=false;
+  let exportingEvidence=false;
   let apiBusy=false;
   let connections:ApiConnectionStore|undefined;
   let apiTestAbort:AbortController|undefined;
@@ -269,6 +292,10 @@ export async function startDesktop(options: {
   let learner:StewardLearning|undefined;
   const learning=()=>learner??=new StewardLearning({workspace:db,local:store().db,memory:memory(),sources:getSources,
     projectNames:()=>dossier().projects.map(p=>p.name),changed:()=>{if(!closing)notifySteward();}});
+  let timelineStore:StewardTimeline|undefined;
+  const timelines=()=>timelineStore??=new StewardTimeline(store().db,db,getSources,learning,fixed?undefined:name=>{
+    const desktop=app.getPath('desktop');return registeredSources(join(desktop,'dist','projects.json'),[desktop,app.getPath('documents')],name);
+  });
   const canInterview=()=>!options.fixtureSources&&askEnabled()&&learning().status().enabled;
   function openPortrait(map:ReturnType<typeof dossier>){
     if(!canInterview())return null;
@@ -293,9 +320,10 @@ export async function startDesktop(options: {
     return known.size<=1&&!!store().db.prepare("SELECT 1 FROM steward_memory WHERE (kind='person' AND status='pending') OR (kind='project' AND status='confirmed') LIMIT 1").get();
   }
   function state(){const api=apiSettings();return { nickname:store().nickname(),handoffUpdated:handoffReminder.updated(),
+    artifactAccess:artifactAccess.view(latestArtifactInput()),
     model:api.active==='codex'?modelInfo():{defaultModel:null,options:[],catalogNote:'',selected:null,effort:null},api,
     profile:store().profile(),projectContext:store().enabled(),pending:stewardPending,
-    messages:store().messages(),memory:memory().counts(),shortcut:stewardShortcut,demo:!!options.fixtureSources,
+    messages:timelines().annotate(store().messages()),memory:memory().counts(),shortcut:stewardShortcut,demo:!!options.fixtureSources,
     learning:learning().status(),registry:{projects:catalog.entries.length,docs:catalog.readFiles,skipped:catalog.skipped},
     sourceCoverage:reader.status().details.map(s=>({provider:s.provider,available:s.status!=='unavailable',files:s.files.discovered,skipped:s.files.skipped,failed:s.files.failed})),
     inquiry:openQuestion,askEnabled:askEnabled(),portraitTask:questions().portraitState()};}
@@ -387,6 +415,26 @@ export async function startDesktop(options: {
       stewardCollapsed:db.prepare("SELECT value FROM workspace_meta WHERE key='steward-collapsed'").get()?.value==='1',
       stewardLayout:layoutPreference() };
   }
+  ipcMain.handle('all:open-loops',async(event,...args:unknown[])=>{
+    const floating=!!panel&&!panel.isDestroyed()&&event.sender===panel.webContents&&event.senderFrame===panel.webContents.mainFrame&&event.senderFrame?.url===panelUrl;
+    if(!floating)verify(event,args.length,1);
+    if(args.length!==1)throw Error('无效的未完成请求。');
+    const req=record(args[0]),keys=req?Object.keys(req).length:0;
+    if(keys===1&&req?.op==='count')return openLoops.count();
+    if(keys===1&&req?.op==='status')return openLoops.status();
+    if(keys===1&&req?.op==='pause')return openLoops.pause();
+    if(keys===1&&req?.op==='enable'){openLoops.enable();await openLoops.tick();return openLoops.status();}
+    if(keys===1&&req?.op==='refresh'){await refresher.refresh();await openLoops.tick(8,true);return openLoops.status();}
+    if(typeof req?.id==='string'&&/^[a-f0-9]{64}$/u.test(req.id)){
+      if(keys===3&&req.op==='review'&&(req.decision==='done'||req.decision==='dismissed'))return openLoops.review(req.id,req.decision);
+      if(keys===2&&req.op==='locate'){
+        const ref=openLoops.find(req.id);if(!ref)throw Error('会话已变化或不在当前授权范围。');
+        const r=await flow.continueSession(ref,'open',launchPorts,!!options.fixtureSources);noteReturn(ref,'open',r);
+        return openLoops.status(r.outcome==='selected'?'已定位到原会话。':r.outcome==='requested'?'已请求打开原会话，请在原工具核对。':'未能自动打开；可在「手边」按这条会话的标题定位。');
+      }
+    }
+    throw Error('无效的未完成操作。');
+  });
   ipcMain.handle(STEWARD_CHANNEL, async (event,...args:unknown[])=>{
     if(args.length!==1)throw new Error('总管请求不允许。');
     const floating=!!panel && !panel.isDestroyed() && event.sender===panel.webContents
@@ -396,6 +444,66 @@ export async function startDesktop(options: {
     if(localReport&&(Object.keys(raw).length!==2||!['scope','handoff'].includes(String(raw.report))))throw Error('没有这个本机简报。');
     const req:ReturnType<typeof record>=localReport?{op:'send',text:raw.report==='scope'?'本机观察范围':'工作交接简报'}:raw;
     if(req?.op==='state')return state();
+    if(typeof req?.op==='string'&&req.op.startsWith('timeline-')){
+      const cmd=parseTimelineCommand(req);
+      if(!cmd||stewardPending||contextDialog||closing)throw Error('项目记忆暂不可操作，请刷新后再试。');
+      const service=timelines(),bound=service.scopeFor(cmd.messageId),snap=flow.snapshot();
+      const current=projectTimelineScope(bound.name,snap,dossier(snap));
+      if(!current||current.key!==bound.key)throw Error('项目身份已改变或有同名项目，请重新定位，未写入。');
+      if(cmd.op==='timeline-export'){
+        if(exportingEvidence)throw Error('正在导出，请稍候。');exportingEvidence=true;
+        try{
+          const at=Date.now(),doc=service.exportAnswer(cmd.messageId,current,at),original=JSON.stringify(doc);
+          const png=await renderEvidencePng(doc);
+          const dir=options.evidenceExportDir??defaultEvidenceDir(app.getPath('documents'));
+          const path=writeEvidencePng(dir,doc.project,png,()=>{
+            if(closing)return false;
+            const fresh=flow.snapshot(),s=projectTimelineScope(bound.name,fresh,dossier(fresh));
+            return !!s&&s.key===bound.key&&JSON.stringify(service.exportAnswer(cmd.messageId,s,at))===original;
+          });
+          return {...state(),memoryNotice:'已保存本地长图：'+path};
+        }finally{exportingEvidence=false;}
+      }
+      if(cmd.op==='timeline-locate'){
+        const ref=service.sourceFor(current,cmd.claimId);
+        if(!ref)throw Error('没有当前可定位的原始会话，未打开任何应用。');
+        const r=await flow.continueSession(ref,'open',launchPorts,!!options.fixtureSources);
+        noteReturn(ref,'open',r);
+        return {...state(),memoryNotice:r.outcome==='selected'?'已定位到原会话。':r.outcome==='requested'?'已请求打开原会话，请在原工具核对。':'该工具未确认跳转；卡内保留了可核实的原话。'};
+      }
+      if(cmd.op==='timeline-rebuild')await service.refresh(current,20);
+      else service.change(cmd,current);
+      if(closing)return;
+      notifySteward();return {...state(),memoryNotice:cmd.op==='timeline-rebuild'?'已核对本次可读的历史记录。':cmd.op==='timeline-edit'&&cmd.action==='reject'?'已撤回；同一条旧依据不会重新生效。':'已更新本机项目记忆。'};
+    }
+    if(req?.op==='artifact-access'||req?.op==='artifact-recheck'||req?.op==='artifact-reveal'){
+      if(stewardPending||contextDialog||apiBusy||options.fixtureSources&&!options.artifactFixture)throw Error('请等当前操作完成，或切回本机工作区。');
+      const op=req.op;
+      if(op==='artifact-access'&&(Object.keys(req).length!==2||typeof req.enabled!=='boolean')||
+         op==='artifact-recheck'&&Object.keys(req).length!==1||
+         op==='artifact-reveal'&&(Object.keys(req).length!==2||!isUuid(req.id)))throw Error('无效的文件定位请求。');
+      const input=latestArtifactInput(),stamp=artifactAccess.stamp();
+      contextDialog=true;
+      try{
+        if(op==='artifact-access'&&!req.enabled)artifactAccess.revoke();
+        else if(op==='artifact-access'){
+          if(!stamp)throw Error('请先在「会话来源」接入反重力，再授权文件名检索。');
+          if(!artifactAccess.allows(stamp)){
+            const yes=options.artifactFixture?await options.artifactFixture.confirm():(await dialog.showMessageBox(floating?panel!:win,{
+              type:'question',title:'O · 查找反重力输出文件',message:'允许在本机按文件名查找反重力的交付物？',
+              detail:'仅在你查询时，检查已接入会话的托管产物目录及文件名、时间。不读取文件正文或聊天，不扫描其他项目目录；文件名和路径不发送给模型。可在「本机简报」撤销。已有回复会保留。',
+              buttons:['取消','允许本机查找'],defaultId:0,cancelId:0,noLink:true})).response===1;
+            if(!yes)return state();
+            artifactAccess.grant(stamp);
+          }
+          if(input===latestArtifactInput()&&artifactIntent(input))await artifactAccess.find(input,[],true);
+        }else if(op==='artifact-recheck'){
+          if(!artifactAccess.allows()||!artifactIntent(input))throw Error('请先授权并发送一个文件定位问题。');
+          await artifactAccess.find(input,[],true);
+        }else await artifactAccess.reveal(input,String(req.id),options.artifactFixture?.reveal??(p=>shell.showItemInFolder(p)));
+      }finally{contextDialog=false;}
+      notifySteward();return state();
+    }
     if(req?.op==='api-test'||req?.op==='api-save'||req?.op==='api-default'||req?.op==='api-remove'){
       if(options.fixtureSources)throw Error('示例工作区不能配置或访问真实模型。');
       if(stewardPending||contextDialog||apiBusy)throw Error('还有操作正在进行，请稍后再试。');
@@ -543,6 +651,7 @@ export async function startDesktop(options: {
         return {...state(),personCard:readPersonCard(store().db)};
       if(!input || input.length>2000 || input.includes('\0')) throw new Error('请输入不超过 2,000 字的消息。');
       const nick=store().nickname(),modelQuestion=input.startsWith(nick)?input.slice(nick.length).replace(/^[，,：:\s]+/u,''):input;
+      if(!hasMedia&&openLoopQuestion(modelQuestion))return {...state(),openLoopsRequested:true as const};
       if(isScopeQuestion(input)||(modelQuestion!==input&&isScopeQuestion(modelQuestion))){
         if(hasMedia)throw Error('本机观察范围不读取附件。请先移除附件再查询；没有发送。');
         const api=apiSettings(),conn=api.connections.find(p=>p.id===api.active), body=learning().status();
@@ -555,7 +664,14 @@ export async function startDesktop(options: {
       const handoff=handoffQuery(input)??(modelQuestion!==input?handoffQuery(modelQuestion):null);
       if(handoff){
         if(hasMedia)throw Error('工作交接简报只查本机事项，不发送附件。请移除附件后重试，或另写普通聊天问题。');
-        const brief=handoffBrief(db,flow,handoff);
+        if(handoff.name&&timelines().protectedNames().has(handoff.name.normalize('NFKC').trim().toLowerCase())){
+          const snap=flow.snapshot(),scope=projectTimelineScope(handoff.name,snap,dossier(snap));
+          if(!scope){store().localReply(input,'有多个同名项目，不能合成一份交接记录。');notifySteward();return state();}
+          await timelines().refresh(scope,2);if(closing)return;
+          const user=store().localReply(input,'交接简报 · 以当前项目记忆为准。');
+          timelines().attach(user,scope);notifySteward();return state();
+        }
+        const brief=handoffBrief(db,flow,handoff,Date.now(),id=>timelines().hasItem(id));
         store().localReply(input,brief.reply,brief.links);
         if(brief.observedTakeovers){handoffReminder.seen(brief.observedTakeovers);priorHandoff=handoffReminder.updated();}
         notifySteward();return state();
@@ -578,7 +694,7 @@ export async function startDesktop(options: {
         store().localReply(input,choice+level+' 点输入框下方的模型按钮可以更改。这条设置说明是本机回答，没有调用模型。');
         notifySteward();return state();
       }
-      if(!hasMedia&&isEvidenceQuestion(input)){
+      if(!hasMedia&&!isStewardArtifactLookup(modelQuestion)&&isEvidenceQuestion(input)){
         const engine=learning(), hits=engine.searchEvidence(input);
         const names={...PROVIDER_NAMES,steward:'总管'};
         const first=hits.find(h=>h.provider!=='steward');
@@ -590,21 +706,13 @@ export async function startDesktop(options: {
         }else store().localReply(input,reply);
         notifySteward();return state();
       }
-      const subjectTerm=hasMedia?null:locateProjectTerm(modelQuestion);
-      if(subjectTerm){
-        const engine=learning(), snapshot=flow.snapshot();
-        const hits=engine.searchEvidence('本机查：'+subjectTerm)
-          .flatMap(h=>h.provider!=='steward'&&h.strength==='完整短语'?[{provider:h.provider,profile:h.profile,nativeId:h.nativeId}]:[]);
-        const match=locateProjectReply(subjectTerm,snapshot,hits,engine.projectProgress(subjectTerm),getSources().map(s=>s.provider));
-        store().localReply(input,match.reply,match.links);
-        notifySteward();return state();
-      }
       if(!hasMedia&&/^(?:你|总管|本机)?(?:读了多少(?:记录|会话)?|整理(?:了多少|到哪了|进度(?:如何|怎么样)?)|资料收集进度|学习进度(?:如何|怎么样)?)[？?。！!\s]*$/u.test(input)){
         const s=learning().status();
         store().localReply(input,(s.enabled?'本机整理已开启':'本机整理已暂停')+'。共 '+s.total+' 条：完整 '+s.done+'，排除非本人 '+s.excluded+'，部分 '+s.partial+'，失败 '+s.failed+'，待读 '+s.unread+'。详情请看「记忆 → 看范围与缺口」。');
         notifySteward();return state();
       }
-      const facts=memory().facts();
+      const protectedNames=timelines().protectedNames();
+      const facts=memory().facts().filter(f=>!(f.kind==='project'&&f.facet==='progress'&&protectedNames.has(f.project.normalize('NFKC').trim().toLowerCase())));
       const subject=hasMedia?null:portraitIntent(input);
       if(subject){
         const summary=portraitReply(subject,store().profile(),facts,memory().counts().pending);
@@ -619,8 +727,72 @@ export async function startDesktop(options: {
         return state();
       }
       const snapshot=flow.snapshot();
-      const portfolio=dossier(snapshot,facts);
+      const portfolio=timelines().redactPortfolio(dossier(snapshot,facts));
       const names=[...new Set(portfolio.projects.map(p=>p.name))];
+      const artifact=!hasMedia&&isStewardArtifactLookup(modelQuestion);
+      const prior=!hasMedia&&!artifact&&/^(?:(?:那|它|这个项目|该项目|所以)[，,\s]*)?(?:(?:之前|以前|现在|目前)(?:呢|谁负责|谁接手)|(?:进展|进度)(?:呢|如何|到哪了)|谁负责)[？?。\s]*$/u.test(modelQuestion)?timelines().followup():null;
+      const lookup=hasMedia||artifact?null:prior?{term:prior,intent:/进度|进展/u.test(modelQuestion)?'progress' as const:'owner' as const}:locateProjectQuery(modelQuestion,names);
+      const timelineWanted=!!lookup&&lookup.intent!=='session'&&
+        (lookup.intent==='owner'||!/(?:哪个|哪条|哪段)(?:工具|会话|聊天|对话)|(?:进度|进展)(?:的)?会话/u.test(modelQuestion));
+      let timelineBinding:TimelineScope|null=null;
+      const investigating=!!lookup||artifact;
+      const localOnly=localPlanningOnly(input);
+      if(!investigating&&localOnly){
+        store().localReply(input,'你要求只在本机处理，没有把这条消息发给模型。请补充要查的项目名、会话名或产物主题。');
+        notifySteward();return state();
+      }
+      const lookupProject=(term:string,intent:'session'|'owner'|'progress',snap=flow.snapshot(),map=dossier(snap)):LookupEvidence=>{
+        const engine=learning(),scope=lookupScope(term,snap,map);
+        const hits=engine.projectMentions(term);
+        const sources=getSources().map(s=>s.provider);
+        const guarded=protectedNames.has(term.normalize('NFKC').trim().toLowerCase());
+        const match=locateProjectReply(term,guarded?timelines().redactSnapshot(scope.snapshot):scope.snapshot,hits,guarded?[]:engine.projectProgress(term),sources,
+          guarded?'session':intent,guarded?undefined:scope.confirmedNote,guarded?[]:scope.sourceNotes,
+          term===lookup?.term&&locateAsksDevelopmentProgress(modelQuestion));
+        const note=match.links.length?'':[
+          !sources.length?'目前还没有接入任何会话来源。可在「会话来源」启用你使用的工具，再问同一句。':'',
+          scope.registered?'项目登记表里有这个名字；登记本身不能证明由谁负责，也不能代替原会话记录。':'',
+          scope.alternatives.length?'项目地图中还有相近名称：'+scope.alternatives.map(n=>'「'+n+'」').join('、')+'。没有将它们自动合并。':'',
+        ].filter(Boolean).join('\n');
+        return {reply:[match.reply,note].filter(Boolean).join('\n'),links:match.links};
+      };
+      const lookupAfterPlanning=async(terms:readonly string[],aliases:readonly string[]=[]):Promise<LookupEvidence>=>{
+        if(artifact){
+          const match=await retrieveStewardArtifacts(modelQuestion,terms);
+          return match??{reply:'未能核实输出文件。没有把会话标题当成文件。',links:[]};
+        }
+        if(!lookup)throw new Error('没有待核查的问题。');
+        // Rebuild after the network wait: a revoked source cannot leak via saved suggestions.
+        const snap=flow.snapshot(),map=dossier(snap);
+        if(timelineWanted){
+          const scoped=projectTimelineScope(lookup.term,snap,map);
+          if(!scoped)return {reply:'有不止一个同名项目「'+lookup.term+'」，没有把不同项目的负责人或进展合在一起。请先区分项目档案。',links:[]};
+          await timelines().refresh(scoped,2);
+          if(closing)throw Error('已退出。');
+          const latest=flow.snapshot(),fresh=projectTimelineScope(lookup.term,latest,dossier(latest));
+          if(!fresh||fresh.key!==scoped.key)throw Error('查询中项目身份已变化。');
+          timelineBinding=fresh;
+          const nearby=lookupProject(lookup.term,'session',latest,dossier(latest));
+          const ownerRef=timelines().explicitOwner(fresh),located=ownerRef&&flow.location(ownerRef);
+          const links=ownerRef&&located?.title?[{title:located.title,ref:ownerRef},...nearby.links.filter(l=>!(l.ref.provider===ownerRef.provider&&l.ref.profile===ownerRef.profile&&l.ref.nativeId===ownerRef.nativeId))]:nearby.links;
+          return {reply:'以下是可展开依据、可纠错的本机项目记忆。',links:links.slice(0,3)};
+        }
+        const direct=lookupProject(lookup.term,lookup.intent,snap,map);
+        if(direct.links.length)return direct;
+        for(const term of terms){
+          if(term===lookup.term.normalize('NFKC').trim().toLowerCase())continue;
+          // A weaker phrase is a clue, never a substitute project/owner.
+          const clue=lookupProject(term,'session',snap,map);
+          if(!clue.links.length)continue;
+          return {reply:direct.reply+'\n\n按问题中的「'+term+'」还找到了这些会话，仅作线索，未确认属于「'+lookup.term+'」：\n'
+            +clue.links.map(l=>'· '+PROVIDER_NAMES[l.ref.provider]+' · '+l.title).join('\n'),links:clue.links};
+        }
+        if(aliases.length&&!map.projects.some(p=>p.name.normalize('NFKC').trim().toLowerCase()===lookup.term.normalize('NFKC').trim().toLowerCase())){
+          const alternate=aliasClues(snap,aliases);
+          if(alternate)return {reply:direct.reply+'\n\n'+alternate.reply,links:alternate.links};
+        }
+        return direct;
+      };
       const deliberate=hasMedia?null:/^(?:请)?记住[：:]\s*(\S[\s\S]*)$/u.exec(input);
       if(deliberate){
         const candidates=discoverMemories({role:'user',text:deliberate[1],projectNames:names});
@@ -633,39 +805,44 @@ export async function startDesktop(options: {
         const candidates=discoverMemories({role:'user',text:input,projectNames:names});
         return candidates.reduce((n,c)=>n+memory().add(c,'你在总管对话中说'),0);
       };
-      const local=hasMedia?null:recallOpportunity(facts,portfolio.projects,input)??(portfolioIntent(input)?portfolioReply(input,portfolio):null);
+      const local=hasMedia||investigating?null:recallOpportunity(facts,portfolio.projects,input)??(portfolioIntent(input)?portfolioReply(input,portfolio):null);
       if(local){store().localReply(input,local);notifySteward();return state();}
-      const found=hasMedia?0:saveDiscoveries();
+      const found=hasMedia||investigating?0:saveDiscoveries();
       if(found && !/[?？]|怎么办|建议|帮我|请你|如何|怎么做/u.test(input)){
         store().localReply(input,'我把你说的整理成了 '+found+' 条待确认记忆。在「记忆」里可以确认、改正或忽略；确认前我不会把它当作事实。');
         notifySteward();return state();
       }
       const api=apiSettings(), connection=api.connections.find(p=>p.id===api.active);
       const expected=record(req.destination);
-      if(api.error)throw Error(api.error);
+      if(api.error&&!investigating)throw Error(api.error);
       if(connection&&(!expected||expected.route!==connection.id||expected.revision!==connection.revision)||
         expected&&expected.route!==api.active)throw Error('默认模型已更改。请核对输入框下方的新连接后再发送；没有发出请求。');
-      if(api.active===null)throw Error('请先从输入框下方「模型连接」添加 API 并设为默认。你的草稿没有发送。');
+      if(api.active===null&&!investigating)throw Error('请先从输入框下方「模型连接」添加 API 并设为默认。你的草稿没有发送。');
       if(connection&&!connection.vision&&media.some(m=>m.png))
         throw Error('当前模型未启用图片输入。请切换至支持图片的模型或移除图片；没有发送。');
       const shareContext=!connection||connection.shareContext;
       const identity=shareContext?store().sharedProfile():null;
       const scope=identity?.scope??0;
-      const brief=prepareBrief(shareContext&&store().enabled()?snapshot:{lanes:[]},shareContext?store().messages(scope):[],input,store().nickname());
+      const brief=investigating?prepareLookupBrief(input,artifact?'artifact':lookup!.intent,
+        lookup&&shareContext&&store().enabled()?lookupProject(lookup.term,lookup.intent,snapshot,portfolio).links:undefined)
+        :prepareBrief(shareContext&&store().enabled()?timelines().redactSnapshot(snapshot):{lanes:[]},shareContext?store().messages(scope).filter(m=>
+          ![...protectedNames].some(n=>m.text.normalize('NFKC').toLowerCase().includes(n))):[],input,store().nickname());
       if(hasMedia)brief.media=media;
+      let setupNotice:string|undefined;
       if(connection){brief.model=connection.model;brief.effort=connection.effort;}
-      else{
+      else if(api.active==='codex'){
         const models=modelInfo(true);
         if(models.selected&&!models.options.some(m=>m.id===models.selected))
-          throw Error('上次选择的模型不在当前最新系列。请切换模型；没有发送，也没有自动降级。');
+          setupNotice='上次选择的模型不在当前最新系列。请切换模型；没有发送，也没有自动降级。';
         brief.model=models.selected??models.defaultModel;
         if(models.effort&&!models.options.find(m=>m.id===brief.model)?.efforts?.includes(models.effort))
-          throw Error('当前模型不支持之前设置的思考强度。请重新选择；没有发送，也没有自动降低强度。');
+          setupNotice??='当前模型不支持之前设置的思考强度。请重新选择；没有发送，也没有自动降低强度。';
         brief.effort=models.effort;
       }
-      brief.settlementRule=db.prepare("SELECT value FROM workspace_meta WHERE key='steward-settlement-rule'").get()?.value==='1';
-      if(identity)brief.aboutUser=identity.value;
-      if(shareContext&&memory().counts().share){
+      if(setupNotice&&!investigating)throw Error(setupNotice);
+      brief.settlementRule=!investigating&&db.prepare("SELECT value FROM workspace_meta WHERE key='steward-settlement-rule'").get()?.value==='1';
+      if(!investigating&&identity)brief.aboutUser=identity.value;
+      if(!investigating&&shareContext&&memory().counts().share){
         const selected=selectMemory(facts,input,brief.projects.map(p=>p.name));
         if(selected.length)brief.confirmedMemory=selected;
       }
@@ -675,8 +852,10 @@ export async function startDesktop(options: {
       stewardPending=true;
       let sendNotice:string|undefined;
       let answered=false;
+      let lookupAttempted=false;
       try {
         notifySteward();
+        if(investigating&&(localOnly||api.active===null||api.error||setupNotice))throw Error('本次没有使用默认模型');
         const result=connection ? await callStewardApi(await apiStore().access(connection).catch(()=>{
           throw new StewardApiError('无法解锁此连接的 API Key。请检查系统密钥存储，或重新输入密钥。');
         }),brief,controller.signal,options.stewardApiFetch)
@@ -685,27 +864,48 @@ export async function startDesktop(options: {
             await localSession.resolveProxy('https://chatgpt.com').catch(()=> 'DIRECT'),controller.signal);
         if(controller.signal.aborted)throw Error('已停止等待。');
         if(!closing){
-          store().append(input,result.answer,brief,brief.confirmedMemory?.length||brief.projects.length?-2:scope,
+          lookupAttempted=investigating;
+          const terms=investigating?validatedLookupTerms(result.answer,modelQuestion):[];
+          const aliases=lookup?validatedLookupAliases(result.answer,modelQuestion,lookup.term):[];
+          const verified=investigating?await lookupAfterPlanning(terms,aliases):null;
+          if(controller.signal.aborted||closing)throw Error('已停止等待。');
+          const response=verified?{reply:(terms.length?'模型检索词：'+terms.join('、')+'。':'模型没有给出可核对的检索词，已按原问题查询。')+'\n'+verified.reply,sessionKey:null}:result.answer;
+          store().append(input,response,brief,investigating?-1:brief.confirmedMemory?.length||brief.projects.length?-2:scope,
             {...(connection?{kind:'api' as const,provider:connection.provider,requested:connection.model}:
               {kind:'codex' as const,...(brief.model?{requested:brief.model}:{})}),
-              ...(brief.effort?{requestedEffort:brief.effort}:{}),...(result.reported?{reported:result.reported}:{})},queued);
+              ...(brief.effort?{requestedEffort:brief.effort}:{}),...(result.reported?{reported:result.reported}:{})},queued,verified?.links);
+          if(timelineBinding)timelines().attach(queued,timelineBinding);
           answered=true;
           const answer=record(result.answer)?.reply;
           if(brief.settlementRule&&typeof answer==='string'){
             try{settlements().captureSteward(answer,queued);}catch{/* a card failure must not undo delivery of the answer */}
           }
-          if(!hasMedia&&typeof answer==='string'&&exchangeExposesGap(input,answer)&&canInterview())openPortrait(portfolio);
+          if(!investigating&&!hasMedia&&typeof answer==='string'&&exchangeExposesGap(input,answer)&&canInterview())openPortrait(portfolio);
         }
       }catch(e){
         if(!closing&&!answered){
-          if(controller.signal.aborted)store().stopQueued(queued);else store().failQueued(queued);
           const hint=controller.signal.aborted?'已停止等待。':e instanceof StewardApiError||e instanceof Error&&/^(?:Codex (?:提示额度不足|未完成此次思考强度|未完成带图片的请求|不接受此次请求的型号|订阅通道|未返回可用)|未确认 Codex|未找到受支持的官方 Codex CLI|总管尝试了未授权工具|模型没有返回可用的回答)/u.test(e.message)?e.message.slice(0,180):'本次未收到可用回复。';
-          sendNotice=hint+' 你的消息已保留。';
+          if(investigating&&!lookupAttempted&&!controller.signal.aborted){
+            try{
+              const verified=await lookupAfterPlanning([]);
+              if(closing||controller.signal.aborted)throw Error('已停止等待。');
+              const why=localOnly?'已按你的要求仅在本机查找。':setupNotice??(api.error?'模型连接配置暂时不可用。':api.active===null?'未设置默认模型（可在「模型连接」中配置）。':'模型规划未完成：'+hint);
+              store().append(input,{reply:why+'以下是本机核对结果：\n'+verified.reply,sessionKey:null},brief,-1,
+                {kind:'local',...(!localOnly&&api.active!==null&&!api.error&&!setupNotice?{modelPlanningFailed:true as const}:{})},queued,verified.links);
+              if(timelineBinding)timelines().attach(queued,timelineBinding);
+              answered=true;
+            }catch{/* retain the original user bubble and stop/fail below */}
+          }
+          if(!answered){
+            if(controller.signal.aborted)store().stopQueued(queued);else store().failQueued(queued);
+            sendNotice=hint+' 你的消息已保留。';
+          }
         }
       }finally{stewardAbort=null;stewardPending=false;if(!closing)notifySteward();}
       return closing?undefined:{...state(),...(sendNotice?{sendNotice}:{})};
     }
     if(req?.op==='continue' && typeof req.id==='number' && Number.isSafeInteger(req.id) && req.id>0){
+      if(!timelines().allowLinks(req.id))throw Error('这条会话定位已不在原授权范围。');
       const ref=typeof req.index==='number'||req.index===undefined?store().target(req.id,req.index):null;
       if(!ref)throw new Error('没有可用的来源会话。');
       const r=await flow.continueSession(ref,'open',launchPorts,!!options.fixtureSources);
@@ -735,18 +935,19 @@ export async function startDesktop(options: {
   });
   ipcMain.handle(ITEMS_CHANNEL, (event, ...args: unknown[]) => {
     verify(event, args.length, 1);
+    timelines(); // journal explicit item changes from the first edit, even before a question
     const result=items.execute(args[0]);syncHandoff();return result;
   });
   ipcMain.handle(CONTINUE_CHANNEL, async (event, ...args: unknown[]) => {
     verify(event, args.length, 2);
     const [id, action] = args;
-    if (!isUuid(id) || (action !== 'open' && action !== 'copy' && action !== 'terminal' && action!=='reveal')) throw new Error('Invalid continuation request');
+    if (!isUuid(id) || (action !== 'open' && action !== 'copy' && action !== 'copy-title' && action !== 'terminal' && action!=='reveal')) throw new Error('Invalid continuation request');
     const target = items.location(id);
     const result = !target || target.stale || target.inactive
       ? await makeContinuation(getSources(), launchPorts, !!options.fixtureSources)(target, action)
       : await flow.continueSession(target,action,launchPorts,!!options.fixtureSources);
     noteReturn(target,action,result);
-    if (action === 'copy' && result.fallback) io.writeClipboard(result.fallback);
+    if ((action === 'copy'||action==='copy-title') && result.fallback) io.writeClipboard(result.fallback);
     return result;
   });
   ipcMain.handle(FLOW_CHANNEL, (event, ...args: unknown[]) => {
@@ -765,7 +966,7 @@ export async function startDesktop(options: {
     const [ref,action] = args;
     const result = await flow.continueSession(ref,action,launchPorts,!!options.fixtureSources);
     noteReturn(ref,action,result);
-    if (action === 'copy' && result.fallback) io.writeClipboard(result.fallback);
+    if ((action === 'copy'||action==='copy-title') && result.fallback) io.writeClipboard(result.fallback);
     return result;
   });
 
@@ -838,6 +1039,9 @@ export async function startDesktop(options: {
     if(req?.op==='disable'||req?.op==='enable'){openQuestion=null;learner?.wake();notifySteward();if(receipts||existsSync(receiptPath))settlements().changedSources();}return {...result,trayRefresh:trayRefresh.enabled()};
   });
   const tray = new Tray(trayIcon());
+  // The red close button hides the workspace. A Dock click must reopen it.
+  const reopenFromDock = () => show();
+  if (process.platform === 'darwin') app.on('activate', reopenFromDock);
   tray.setToolTip('O');
   tray.on('click', openHand);
   tray.setContextMenu(Menu.buildFromTemplate([
@@ -852,12 +1056,13 @@ export async function startDesktop(options: {
   });
   app.on('before-quit', () => { closing = true; });
   app.once('will-quit', () => {
+    if (process.platform === 'darwin') app.off('activate', reopenFromDock);
     clearInterval(receiptTimer);receipts?.close();dispatch.close();stewardAbort?.abort();apiTestAbort?.abort();
-    refresher.stop();
+    openLoops.stop();refresher.stop();
     shortcut.stop();
     if(stewardShortcut)stewardPort?.unregister(STEWARD_SHORTCUT);
     for (const channel of [STATUS_CHANNEL, REFRESH_CHANNEL, SEARCH_CHANNEL, ITEMS_CHANNEL, CONTINUE_CHANNEL,
-      HAND_CHANNEL, REVIEW_CHANNEL, SOURCES_CHANNEL,FLOW_CHANNEL,RETURN_SUGGESTIONS_CHANNEL,FLOW_CONTINUE_CHANNEL,FLOW_TRACK_CHANNEL,STEWARD_CHANNEL,'all:task-settlements','all:steward-dispatch']) {
+      HAND_CHANNEL, REVIEW_CHANNEL, SOURCES_CHANNEL,FLOW_CHANNEL,RETURN_SUGGESTIONS_CHANNEL,FLOW_CONTINUE_CHANNEL,FLOW_TRACK_CHANNEL,STEWARD_CHANNEL,'all:open-loops','all:task-settlements','all:steward-dispatch']) {
       ipcMain.removeHandler(channel);
     }
     tray.destroy();
@@ -865,7 +1070,23 @@ export async function startDesktop(options: {
     db.close();
   });
 
+  timelines(); // install the local item change journal before the renderer can edit a project
+  let rotation=0,historyBusy=false;
+  // Resume bounded reconstruction across restarts. Never enable a source or
+  // learn from other projects merely because an unrelated conversation is open.
+  const historyClock=setInterval(async()=>{
+    if(closing||historyBusy||stewardPending||contextDialog||options.fixtureSources)return;
+    const service=timelines(),watched=service.watched();if(!watched.length||!learning().status().enabled)return;
+    historyBusy=true;
+    try{
+      const w=watched[(rotation++)%watched.length],snap=flow.snapshot(),s=projectTimelineScope(w.name,snap,dossier(snap));
+      if(!s||s.key!==w.key)return;
+      const r=await service.refresh(s,2);if(!closing&&r.scanned)notifySteward();
+    }catch{/* retry on the next tick; never bypass consent or publish an unverified conclusion */}
+    finally{historyBusy=false;}
+  },45000);historyClock.unref();app.once('before-quit',()=>clearInterval(historyClock));
   if(!options.fixtureSources)learning().start();
+  openLoops.start();
   refresher.activate(() => !closing && (fixed ? win.isVisible() && !win.isMinimized() : trayRefresh.mayTick(win.isVisible() && !win.isMinimized())));
   await win.loadFile(indexPath);
   if (options.show !== false) show();

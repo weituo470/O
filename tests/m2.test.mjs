@@ -134,6 +134,39 @@ test('A08: partial lines, replacement/truncation, disconnected source and accoun
   t.diagnostic('half-line completion advances once; same-path truncation and replacement detected; offline source retained/stale; Grok accounts not mixed');
 });
 
+test('hand index takes 50 globally latest authorized sessions before truncating; equal and unknown times have stable positions', t => {
+  const db=openWorkspace(':memory:');t.after(()=>db.close());
+  const source=db.prepare("INSERT INTO index_source VALUES (?,'local','active','ready','local-log-files',100,'{}','[]',?)");
+  for(const provider of ['codex','dsh','claude'])source.run(provider,1);
+  source.run('antigravity',0);
+  const put=db.prepare(`INSERT INTO session_directory
+    (origin,profile,native_id,configured_profile,title,search_title,updated_at,visibility,last_seen,archived)
+    VALUES(?,?,?,'local','test','test',?,'local-log',?,?)`);
+  const start=Date.UTC(2026,9,1);
+  const providers=['dsh','codex','claude'];
+  const id=i=>'fixture-'+String(i).padStart(2,'0');
+  for(let i=0;i<70;i++)put.run(providers[i%3],'active',id(i),new Date(start+i*60000).toISOString(),i===23?90:100,i===25?1:0);
+  put.run('codex','former','hidden-account','2090-01-01T00:00:00Z',100,0);
+  put.run('antigravity','active','hidden-source','2090-01-01T00:00:00Z',100,0);
+  put.run('codex','active','probe-old-zone','2026-10-01T08:00:00+08:00',100,0);
+  put.run('dsh','active','probe-new-zone','2026-10-01T00:30:00-01:00',100,0);
+  put.run('dsh','active','probe-bad','unknown',100,0);
+  put.run('claude','active','probe-null',null,100,0);
+  put.run('claude','active','probe-tied','2026-10-01T01:30:00Z',100,0);
+  const reader=new IndexReader(db);
+  const expected=['probe-tied','probe-new-zone',...Array.from({length:48},(_,i)=>id(69-i))];
+  const rows=reader.search('');
+  assert.deepEqual(rows.map(s=>s.nativeId),expected);
+  assert.equal(rows[0].updatedAt,rows[1].updatedAt);
+  assert.deepEqual(reader.search('test').map(s=>s.nativeId),expected);
+  assert.equal(rows.find(s=>s.nativeId===id(23)).stale,true,'preserves previous-index status');
+  assert.equal(rows.find(s=>s.nativeId===id(25)).archived,true,'preserves archive status');
+  const probes=reader.search('probe-');
+  assert.deepEqual(probes.map(s=>s.nativeId),['probe-tied','probe-new-zone','probe-old-zone','probe-null','probe-bad']);
+  assert.deepEqual(probes.slice(-2).map(s=>s.updatedAt),[null,null]);
+  assert.deepEqual(reader.search('hidden-'),[]);
+});
+
 test('A09: 3,000 indexed titles survive reopen and meet the ten-query latency gate', async (t) => {
   const f = createFixture();
   const path = dataPath(f);

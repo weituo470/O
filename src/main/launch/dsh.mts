@@ -161,7 +161,7 @@ export async function dshContinuation(source:SourceConfig,target:TakeoverLocatio
   if(action!=='open' && action!=='copy' && action!=='reveal') return {outcome:'manual',reason:'dsh_reference',fallback:short,fallbackKind:'reference'};
   const entry=await locateDshArtifact(source,target);
   if(!stillCurrent()) return fail;
-  if(!entry) return {outcome:'manual',reason:'dsh_reference',fallback:short,fallbackKind:'reference'};
+  if(!entry) return {outcome:'manual',reason:action==='open'?'dsh_target_unverified':'dsh_reference',fallback:short,fallbackKind:'reference'};
   const fallback=[(entry.kind==='subagent'?'DSH 子代理原会话文件：':'DSH 原会话文件：')+entry.file,'原生 ID：'+entry.id,'原工作目录：'+entry.cwd,
     entry.createdAt?'创建时间：'+entry.createdAt:'文件修改时间：'+entry.mtime].join('\n');
   if(action==='copy') return {outcome:'manual',reason:'dsh_reference',fallback,fallbackKind:'reference'};

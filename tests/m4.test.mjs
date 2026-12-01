@@ -296,7 +296,9 @@ public static class A15Window {
 }
 
 test('A15 and A13 real Windows: archive extract, offline UI workflow, global wake, persist/reopen', async (t) => {
-  const hotkeyMode = process.env.ALL_QA_HOTKEY_MODE ?? 'physical';
+  // The standard suite runs alongside the user's work. Never inject system
+  // keystrokes without an explicit dedicated-desktop test selection.
+  const hotkeyMode = process.env.ALL_QA_HOTKEY_MODE ?? 'noninteractive';
   assert.ok(['physical','noninteractive'].includes(hotkeyMode),'Unsupported ALL_QA_HOTKEY_MODE; refusing accidental global input');
   const fixture = createFixture();
   const base = dirname(fixture.configs[0].root);

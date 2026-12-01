@@ -5,6 +5,7 @@ import { ContinuationControl } from './continuation';
 import { sessionTitle } from './session-locator';
 import { sourceNames } from './sources';
 import RiverCanvas from './river-canvas';
+import ForestView from './forest-view';
 import { ReturnSuggestions } from './return-suggestions';
 import './flow.css';
 
@@ -125,7 +126,7 @@ export function FlowPage({ status, openSources, openItem, openDemo }: {
   const [snap, setSnap] = useState<FlowSnapshot | null>(null), [failed, fail] = useState(false), [reload, retry] = useState(0);
   const scope=JSON.stringify([status.fixture,status.sources,status.sessions,status.details.map(s=>[s.provider,s.profile,s.status]).sort()]);
   const [loadedScope,setLoadedScope]=useState('');
-  const [view,setView]=useState<'river'|'list'>('river');
+  const [view,setView]=useState<'forest'|'river'|'list'>('forest');
   const [riverRef,selectRiver]=useState<SessionRef|null>(null);
   const riverTrigger=useRef<Element|null>(null);
   const riverHit=useMemo(()=>{
@@ -170,7 +171,7 @@ export function FlowPage({ status, openSources, openItem, openDemo }: {
   const unassignedCount = laneCount(snap, 'unassigned');
   const noSources = !status.fixture && status.sources === 0 && status.sessions === 0 && !snap?.lanes.some(l=>l.projects.length);
   function closeRiver(){selectRiver(null);requestAnimationFrame(()=>{
-    const el=riverTrigger.current?.isConnected?riverTrigger.current:document.querySelector('[data-river-stage]');
+    const el=riverTrigger.current?.isConnected?riverTrigger.current:document.querySelector('[data-forest-stage], [data-river-stage]');
     (el as HTMLElement|null)?.focus?.({preventScroll:true});});}
   function showRiverNode(r:SessionRef){
     riverTrigger.current=document.activeElement;selectRiver(r);setNotice('');
@@ -197,10 +198,11 @@ export function FlowPage({ status, openSources, openItem, openDemo }: {
     } catch { setNotice('未能保存归属，请刷新后重试。'); }
     finally { setBusyAdjust(false); }
   }
-  return <section className={'flow-page '+(view==='river'?'flow-river-page':'flow-list-page')} data-flow-root="" data-testid="flow-page" aria-labelledby="flow-title">
-    <header className="flow-header"><div><h1 id="flow-title">工作主线</h1><p>{view==='river'?'从会话的交汇处，接着上次的进展。':'按项目回到上次停下的地方。'}</p></div>
+  return <section className={'flow-page '+(view!=='list'?'flow-river-page':'flow-list-page')} data-flow-root="" data-testid="flow-page" aria-labelledby="flow-title">
+    <header className="flow-header"><div><h1 id="flow-title">工作主线</h1><p>{view==='forest'?'看清项目与会话归属，接着上次的进展。':view==='river'?'从会话的交汇处，接着上次的进展。':'按项目回到上次停下的地方。'}</p></div>
       <div className="flow-view-actions"><div className="flow-view-switch" role="group" aria-label="主线视图">
-        <button type="button" data-testid="flow-view-river" aria-pressed={view==='river'} onClick={()=>{setView('river');setNotice('');}}>河流</button>
+        <button type="button" data-testid="flow-view-forest" aria-pressed={view==='forest'} onClick={()=>{if(view!=='forest')selectRiver(null);setView('forest');setNotice('');}}>3D 拓扑</button>
+        <button type="button" data-testid="flow-view-river" aria-pressed={view==='river'} onClick={()=>{if(view!=='river')selectRiver(null);setView('river');setNotice('');}}>河流</button>
         <button type="button" data-testid="flow-view-list" aria-pressed={view==='list'} onClick={()=>{setView('list');selectRiver(null);setNotice('');}}>列表</button></div>
       {unassignedCount > 0 && <button className="flow-pending" data-testid="flow-unassigned" aria-pressed={view==='list'&&lane === 'unassigned'} onClick={openUnassigned}>
         <Icon name="stack" size={16}/>未归线 <b>{unassignedCount}</b></button>}
@@ -213,10 +215,11 @@ export function FlowPage({ status, openSources, openItem, openDemo }: {
         <Icon name={trackMark[t]} size={20}/><span>{names[t]}</span><small>{laneCount(snap,t)}</small>
       </button>)}</nav>}
     {failed ? <div className="flow-empty"><h2>暂时读不到主线</h2><p>你的记录未被更改。</p><button className="flow-secondary" onClick={() => retry(v=>v+1)}>重新读取</button></div>
-    : !snap ? <div className="flow-empty" role="status">正在读取本地主线…</div>
-    : view==='river'?<>
+    : !snap || loadedScope!==scope ? <div className="flow-empty" role="status">正在读取本地主线…</div>
+    : view!=='list'?<>
       <div className="flow-river-frame">
-        <RiverCanvas snapshot={snap} demo={status.fixture} selectedRef={riverRef} onWindowChange={()=>selectRiver(null)} onSelect={showRiverNode} onUnassigned={openUnassigned} onSources={openSources}/>
+        {view==='forest'?<ForestView snapshot={snap} demo={status.fixture} selectedRef={riverRef} onChange={()=>selectRiver(null)} onSelect={showRiverNode} onUnassigned={openUnassigned}/>
+        :<RiverCanvas snapshot={snap} demo={status.fixture} selectedRef={riverRef} onWindowChange={()=>selectRiver(null)} onSelect={showRiverNode} onUnassigned={openUnassigned} onSources={openSources}/>}
         {riverHit&&<NodeDetail key={riverHit.node.id} lane={riverHit.lane} project={riverHit.project} node={riverHit.node}
           canvas backToGraph={closeRiver} fixture={status.fixture} busyAdjust={busyAdjust} setLane={v=>void move(v,riverHit.node)}
           openProject={()=>{chooseLane(riverHit.lane);setProjectId(riverHit.project.id);setNodeId(riverHit.node.id);setPage(null);setView('list');selectRiver(null);}}/>}

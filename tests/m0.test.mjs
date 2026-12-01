@@ -79,7 +79,9 @@ test('A02: audited IO, local-only renderer, minimal bridge and tray lifecycle', 
     assert.deepEqual(result.security, {
       contextIsolation: true, sandbox: true, nodeIntegration: false, webviewTag: false,
     });
-    assert.deepEqual(result.renderer.bridge, ['getWorkspaceStatus', 'refreshDirectory', 'searchTitles',
+    // Enumerate the two permission-scoped unfinished-task surfaces as well: do
+    // not replace this allowlist with "contains", or generic IPC could slip in.
+    assert.deepEqual(result.renderer.bridge, ['openLoops','openLoopCount','getWorkspaceStatus', 'refreshDirectory', 'searchTitles',
       'workItems', 'continueItem', 'hand', 'review', 'sourcePermissions', 'onHandRequested',
       'flow', 'returnSuggestions', 'continueSession', 'setFlowTrack', 'steward', 'onStewardFocus', 'onStewardChanged','settlements','dispatch']);
     for (const name of ['require', 'process', 'ipcRenderer', 'shell']) {

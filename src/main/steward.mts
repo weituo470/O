@@ -9,10 +9,12 @@ import {isStewardEffort,type StewardEffort,type FlowSnapshot,type SessionRef,typ
 import {materializeChatImages,type ChatMedia} from './chat-media.mjs';
 import type {ChatAttachmentPreview} from '../shared/chat-media.js';
 import {API_PROVIDERS,type ApiProvider} from '../shared/steward-api.js';
+import {lookupPrompt,type LookupPlan} from './steward-grounded.mjs';
 
 type Candidate = { key: string; title: string; ref: SessionRef; takeover: boolean };
 type LocalLink=Pick<Candidate,'title'|'ref'>;
 export type Brief = {
+  lookup?:LookupPlan;
   media?:ChatMedia[];
   settlementRule?:boolean;
   model?:string|null; // Transport selection, never serialized as conversational context.
@@ -144,7 +146,7 @@ export class StewardStore {
     }
     const approvedId=(v:unknown)=>typeof v==='string'&&/^[A-Za-z0-9][A-Za-z0-9._-]{0,95}$/.test(v)?v:null;
     this.db.prepare('INSERT INTO steward_message_origin(message_id,kind,requested,reported,requested_effort) VALUES(?,?,?,?,?)').run(id,origin.kind,
-      origin.kind==='codex'?approvedId(origin.requested):null,origin.kind==='codex'?approvedId(origin.reported):null,
+      origin.kind==='codex'?approvedId(origin.requested):origin.modelPlanningFailed?'lookup-planning-failed':null,origin.kind==='codex'?approvedId(origin.reported):null,
       origin.kind==='codex'&&isStewardEffort(origin.requestedEffort)?origin.requestedEffort:null);
   }
   rename(value: unknown) {
@@ -183,7 +185,7 @@ export class StewardStore {
           ...(suggestions.length?{suggestion:suggestions[0],...(suggestions.length>1?{suggestions}:{})}:{}),
           ...(API_PROVIDERS.some(p=>p===row.api_provider)?{origin:{kind:'api' as const,provider:row.api_provider as ApiProvider,requested:String(row.api_requested),
             ...(typeof row.api_reported==='string'?{reported:row.api_reported}:{}),...(isStewardEffort(row.api_effort)?{requestedEffort:row.api_effort}:{})}}:
-            row.kind==='local'?{origin:{kind:'local' as const}}:row.kind==='codex'?{origin:{kind:'codex' as const,
+            row.kind==='local'?{origin:{kind:'local' as const,...(row.requested==='lookup-planning-failed'?{modelPlanningFailed:true as const}:{})}}:row.kind==='codex'?{origin:{kind:'codex' as const,
             ...(typeof row.requested==='string'?{requested:row.requested}:{}),...(typeof row.reported==='string'?{reported:row.reported}:{}),
             ...(isStewardEffort(row.requested_effort)?{requestedEffort:row.requested_effort}:{})}}:{})};
       });
@@ -192,8 +194,8 @@ export class StewardStore {
     this.db.exec('BEGIN IMMEDIATE');
     try{
       const put=this.db.prepare('INSERT INTO steward_message(role,text,scope,target) VALUES(?,?,-1,?)');
-      put.run('user',question,null);this.tag(put.run('assistant',reply,links.length?JSON.stringify(links.slice(0,3)):null).lastInsertRowid,{kind:'local'});
-      this.db.exec('COMMIT');
+      const user=Number(put.run('user',question,null).lastInsertRowid);this.tag(put.run('assistant',reply,links.length?JSON.stringify(links.slice(0,3)):null).lastInsertRowid,{kind:'local'});
+      this.db.exec('COMMIT');return user;
     }catch(e){this.db.exec('ROLLBACK');throw e;}
   }
   answerIdentity(question: string, extra='') {
@@ -249,7 +251,7 @@ export class StewardStore {
     this.db.prepare("UPDATE steward_delivery SET state='failed' WHERE message_id=? AND state='waiting'").run(id);
   }
   stopQueued(id:number){this.db.prepare("UPDATE steward_delivery SET state='interrupted' WHERE message_id=? AND state='waiting'").run(id);}
-  append(question: string, input: unknown, brief: Brief, scope=0,origin?:StewardOrigin,queuedId?:number) {
+  append(question: string, input: unknown, brief: Brief, scope=0,origin?:StewardOrigin,queuedId?:number,localEvidence?:readonly LocalLink[]) {
     const result=input as {reply?:unknown;sessionKey?:unknown}|null;
     if(!result || typeof result.reply!=='string' || !result.reply.trim() || result.reply.length>3500
         || (typeof result.sessionKey!=='string' && result.sessionKey!==null)) throw new Error('模型没有返回可用的回答。');
@@ -264,7 +266,8 @@ export class StewardStore {
         if(this.db.prepare("UPDATE steward_message SET scope=? WHERE id=? AND role='user' AND text=?").run(scope,queuedId,question).changes!==1)
           throw Error('无法确认原消息。');
       }
-      const inserted=put.run('assistant',result.reply,link?JSON.stringify(link):null,scope);
+      const targets=localEvidence!==undefined?(localEvidence.length?localEvidence.slice(0,3):null):link;
+      const inserted=put.run('assistant',result.reply,targets?JSON.stringify(targets):null,scope);
       if(origin)this.tag(inserted.lastInsertRowid,origin);
       this.db.exec('COMMIT');
     } catch(e) { this.db.exec('ROLLBACK');throw e; }
@@ -274,6 +277,7 @@ export class StewardStore {
 const schema = {type:'object',additionalProperties:false,required:['reply','sessionKey'],
   properties:{reply:{type:'string'},sessionKey:{type:['string','null']}}};
 export function buildPrompt(brief: Brief) {
+  if(brief.lookup)return lookupPrompt(brief.question,brief.lookup);
   // Native IDs, account profiles, and machine paths do not enter the protocol.
   const {model:_model,effort:_effort,settlementRule,media,...context}=brief;
   const clean = {...context, projects:brief.projects.map(p=>({...p,sessions:p.sessions.map(({key,title,ref,takeover})=>({key,title,provider:ref.provider,takeover}))}))};

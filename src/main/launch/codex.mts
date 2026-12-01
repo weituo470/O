@@ -238,6 +238,12 @@ export function makeContinuation(sources: readonly SourceConfig[], ports: Launch
     if (!target) return result('unavailable', 'missing_takeover');
     if (action==='reveal' && target.provider!=='dsh') throw new Error('Only DSH has a file locator');
     if (target.inactive) return result('unavailable', 'inactive_account');
+    if(action==='copy-title'){
+      if(target.provider!=='antigravity'||target.stale||!target.title?.trim()||!conversationId(target.nativeId)
+        ||!sources.some(s=>s.provider==='antigravity'&&s.profile===target.configuredProfile&&s.profile===target.profile)||!stillCurrent())
+        return result('unavailable','missing_source');
+      return result('manual','desktop_reference',target.title.trim());
+    }
     const reference = `${PROVIDER_NAMES[target.provider]} · ${target.title ?? '未命名会话'}\n会话 ID：${target.nativeId}`;
     if (target.stale) return result('manual', 'stale_source', reference);
     if(metadataOnly(target.provider)){

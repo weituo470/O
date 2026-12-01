@@ -76,8 +76,11 @@ async function nativeProbe() {
   });
   const rendererErrors = [];
   win.webContents.on('render-process-gone', (_event, detail) => rendererErrors.push(detail.reason));
-  const call = (fn, ...args) => win.webContents.executeJavaScript(
-    '(' + fn.toString() + ')(...'+ JSON.stringify(args) +')');
+  const call = async (fn,...args) => {
+    const r=await win.webContents.executeJavaScript('(async()=>{try{return {ok:true,value:await ('+fn.toString()+')(...'+JSON.stringify(args)+')}}catch(e){return {ok:false,message:String(e?.message||e)}}})()');
+    if(!r.ok)throw Error('Synthetic renderer probe failed: '+r.message+' / '+fn.toString().slice(0,190)+' / '+JSON.stringify(args).slice(0,240));
+    return r.value;
+  };
   const poll = async (fn, label) => {
     for (let i = 0; i < 160; i++) {
       const value = await fn();
@@ -91,12 +94,11 @@ async function nativeProbe() {
   const has = s => call(s => Boolean(document.querySelector(s)?.getClientRects().length), s);
   const wait = s => poll(() => has(s), s);
   const click = async s => {
-    await wait(s);
-    await call(s => {
+    await poll(()=>call(s => {
       const el = document.querySelector(s);
-      if (!el || el.disabled) throw new Error('Missing/disabled control: '+s);
-      el.click();
-    }, s);
+      if (!el?.getClientRects().length || el.disabled) return false;
+      el.click();return true;
+    }, s),'single enabled click '+s);
   };
   const select = async (selector, label) => {
     await poll(() => call((s,l) => [...(document.querySelector(s)?.options ?? [])].some(o => o.textContent.includes(l)), selector, label), label);
@@ -121,7 +123,7 @@ async function nativeProbe() {
   };
   const clickExactButton = async (selector, label) => {
     const found = await poll(() => call((s,l) => {
-      const b = [...document.querySelector(s).querySelectorAll('button')].find(b => !b.disabled && b.textContent.trim() === l);
+      const b = [...(document.querySelector(s)?.querySelectorAll('button')??[])].find(b => !b.disabled && b.textContent.trim() === l);
       if (!b || !b.getClientRects().length) return false;
       b.click(); return true;
     }, selector, label), label);
@@ -221,6 +223,7 @@ async function nativeProbe() {
     assert.ok(req.sourceProfile);
   };
   const originalSize = win.getContentSize();
+  win.setOpacity(0);win.setIgnoreMouseEvents(true);win.setSkipTaskbar(true);
   win.showInactive(); // Hidden Chromium may defer native resize/DPI notifications.
   for (const [width, project, index] of [[380, '城市漫游',1],[420,'拾光书架',3]]) {
     win.setContentSize(width, 640);

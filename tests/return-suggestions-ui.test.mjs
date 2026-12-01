@@ -66,10 +66,10 @@ async function child(){
   add('antigravity','山径地图','山径地图 · 调整海拔标注',42); add('dsh','岸边书店','岸边书店 · 调试预订页面',65);
   add('grokbot','展览手册','展览手册 · 确认开放日程',94);add('claude','色彩实验','色彩实验 · 自我反思记录',167);
   await size(1390,855);await reload();await poll(async()=>await count()===3&&await value()==='3','three default suggestions');
-  assert.ok(await visible('#steward-dock'));assert.ok(await visible('[data-river-stage]'));
+  assert.ok(await visible('#steward-dock'));assert.ok(await visible('[data-forest-stage]'));
   assert.match(await js(s=>document.querySelector(s+' .return-reason')?.textContent??'',firstCard),/最近.*(?:继续|回到|打开)/u,
     'actual request, not merely viewing the home, influences the return reason');
-  assert.ok(await js(s=>!!(document.querySelector(s).compareDocumentPosition(document.querySelector('[data-river-stage]'))&Node.DOCUMENT_POSITION_FOLLOWING),section));
+  assert.ok(await js(s=>!!(document.querySelector(s).compareDocumentPosition(document.querySelector('[data-forest-stage]'))&Node.DOCUMENT_POSITION_FOLLOWING),section));
   assert.ok(await js(s=>[...document.querySelectorAll(s)].every(e=>e.querySelector('.return-reason')?.textContent.trim()),card));
   await shot('suggestions-with-steward');await click('[aria-label="收起总管"]');await poll(async()=>!await visible('#steward-dock'),'collapsed steward');
   await shot('suggestions-wide');

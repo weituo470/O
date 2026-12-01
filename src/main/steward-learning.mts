@@ -4,8 +4,11 @@ import {resolve,posix,win32} from 'node:path';
 import {StewardMemory} from './steward-memory.mjs';
 import {discoverMemories,DISCOVERY_REVISION} from './steward-discovery.mjs';
 import type {Provider, SourceConfig} from './sources/contracts.mjs';
-import {prepareHistorySource,readHistorySlice,type HistorySession} from './steward-history.mjs';
-import {EvidenceLookup} from './steward-search.mjs';
+import {prepareHistorySource,readHistorySlice,safeHistoryUserLines,type HistorySession} from './steward-history.mjs';
+import {ProjectHistoryRebuild,emptyHistoryCoverage,type HistoryJob,type HistoryClaim,type HistoricalEvidence} from './project-history-rebuild.mjs';
+import type {SessionRef} from '../shared/desktop.js';
+import {sessionFingerprinter} from './items/tombstones.mjs';
+import {EvidenceLookup,type ProjectEvidenceIndex} from './steward-search.mjs';
 import {activeGrokProfile} from './sources/grokbot.mjs';
 import {sourceConsentGenerationKey} from './sources/permissions.mjs';
 import {PROVIDER_NAMES,metadataOnly} from '../shared/desktop.js';
@@ -19,6 +22,8 @@ export type LearningStatus={enabled:boolean;running:boolean;total:number;unread:
   gaps:{provider:Origin;reason:string;count:number}[]};
 type Options={workspace:DatabaseSync;local:DatabaseSync;memory:StewardMemory;sources:()=>readonly SourceConfig[];
   projectNames:()=>readonly string[];changed?:()=>void;
+  /** Read-only acceptance snapshots keep the authoritative HMAC/withdrawal index in its original database. Never IPC input. */
+  historyEvidence?:ProjectEvidenceIndex;
   /** Injection for isolated tests only, never supplied by renderer. */
   prepare?:typeof prepareHistorySource;read?:typeof readHistorySlice};
 type Job={key:string;grant:string;src?:SourceConfig;provider:Origin;profile:string;nativeId:string;ver:string;archived:boolean;hint?:string;weakHint?:boolean;truncated?:boolean};
@@ -38,6 +43,13 @@ export class StewardLearning {
  private live:StatementSync;private active:StatementSync;private remaining:StatementSync;
  private setting:StatementSync;private granted:StatementSync;private generation:StatementSync;
  private lookup?:EvidenceLookup;
+ private history?:ProjectHistoryRebuild;
+ private forgotten?:StatementSync;private fingerprint?:ReturnType<typeof sessionFingerprinter>;
+ private historyForgotten(r:SessionRef){
+  this.forgotten??=this.o.workspace.prepare('SELECT 1 FROM forgotten_session WHERE fingerprint=?');
+  this.fingerprint??=sessionFingerprinter(this.o.workspace);
+  return !!this.forgotten.get(this.fingerprint(r.provider,r.profile,r.nativeId));
+ }
  constructor(o:Options){
   this.o=o;this.local=o.local;
   this.local.exec(`CREATE TABLE IF NOT EXISTS steward_learn_grant(key TEXT PRIMARY KEY, source_key TEXT NOT NULL, provider TEXT NOT NULL) STRICT;
@@ -240,6 +252,80 @@ export class StewardLearning {
    if(out.length>=12)break;
   }
   return out;
+ }
+ projectMentions(term:string){
+  const out:{provider:Provider;profile:string;nativeId:string}[]=[];
+  if(this.stopped||!this.enabled||this.setting.get()?.value!==1||!term||term.length>100)return out;
+  if(this.stale||!this.planned||Date.now()-this.planned>=20000)this.plan();
+  const index=this.lookup??=new EvidenceLookup(this.local);
+  for(const job of index.exactJobs(term)){
+   const j=this.jobs.get(job);
+   if(!j?.src||j.provider==='steward'||j.archived||!this.permitted(j,this.epoch))continue;
+   if(j.provider==='grokbot'&&!activeGrokProfile(j.src,j.profile))continue;
+   out.push({provider:j.provider,profile:j.profile,nativeId:j.nativeId});
+  }
+  return out;
+ }
+ /** A separate ledger (not the search index). Re-read only scoped sources, and reconstruct from the human-authored span itself. */
+ async rebuildProjectHistory(project:string,sessions:readonly SessionRef[],ingest:(c:HistoryClaim)=>unknown,limit=4){
+  const ticket=this.epoch,alive=()=>!this.stopped&&this.enabled&&ticket===this.epoch&&this.setting.get()?.value===1;
+  if(!alive()||typeof project!=='string'||!project.trim()||project.length>120)return emptyHistoryCoverage(false);
+  if(this.stale||!this.planned||Date.now()-this.planned>=20000)this.plan();
+  const lookup=this.o.historyEvidence??(this.lookup??=new EvidenceLookup(this.local)),history=this.history??=new ProjectHistoryRebuild(this.local);
+  const term=project.normalize('NFKC').trim().toLowerCase(),refs=new Set(sessions.map(s=>hash(s.provider,s.profile,s.nativeId)));
+  const hits=new Set(lookup.exactJobs(project)),spec:HistoryJob[]=[];
+  const msg=this.local.prepare("SELECT text FROM steward_message WHERE role='user' AND id=?");
+  // The steward store has a persistent per-message ID but no authoritative message date in this schema.
+  const spoken=this.local.prepare("SELECT id,text FROM steward_message WHERE role='user' AND instr(lower(text),?)>0").all(term);
+  const noted=new Map(spoken.map(r=>['s:'+r.id,hash(String(r.text))]));
+  for(const j of this.jobs.values()){
+   if(j.src&&j.provider!=='steward'){
+    if(!hits.has(j.key)&&!refs.has(hash(j.provider,j.profile,j.nativeId))&&j.hint?.normalize('NFKC').trim().toLowerCase()!==term)continue;
+    if(!this.permitted(j,ticket))continue;
+    spec.push({key:j.key,version:j.ver,ref:{provider:j.provider,profile:j.profile,nativeId:j.nativeId},generation:'history:'+j.grant,
+     label:labels[j.provider],strong:!!j.hint&&!j.weakHint&&j.hint.normalize('NFKC').trim().toLowerCase()===term,truncated:!!j.truncated});
+   }else if(j.provider==='steward'&&noted.has(j.key)){
+    spec.push({key:j.key,version:noted.get(j.key)!,ref:null,generation:'history:steward:'+j.nativeId,
+     label:'O 总管对话',strong:false,truncated:false});
+   }
+  }
+  const current=(j:HistoryJob)=>{
+   if(!alive())return false;const job=this.jobs.get(j.key);if(!job||!this.permitted(job,ticket))return false;
+   if(!job.src){const row=msg.get(Number(job.nativeId));return !!row&&hash(String(row.text))===j.version;}
+   return job.ver===j.version&&!!j.ref&&!this.historyForgotten(j.ref)&&(job.provider!=='grokbot'||activeGrokProfile(job.src,job.profile));
+  };
+  // This call's inventory can hold a one-session sliced projection temporarily, never across permissions, requests or restart.
+  const inventories=new Map<string,Inv>();
+  return history.step({project,enabled:true,names:[...this.names,project],jobs:spec,limit,alive,current,suppressed:(j,text)=>lookup.withheld(j.key,text),stamp:text=>lookup.turnStamp(text),ingest,
+   read:async(j,cursor)=>{
+    const job=this.jobs.get(j.key)!;
+    if(!job.src)return {cursor:'',done:true,turns:safeHistoryUserLines(msg.get(Number(job.nativeId))?.text).map(text=>({text,ord:Number(job.nativeId),at:null}))};
+    let inv=inventories.get(job.grant);
+    if(!inv){
+     const prepare=this.o.prepare??prepareHistorySource;
+     // Do not traverse another history file for corroboration on the targeted path; native event and explicit provenance suffice.
+     // Older CLI user-shaped records without corroboration remain partial; no fallback to title/assistant text.
+     const scoped=new Set(spec.filter(s=>s.generation===j.generation).map(s=>s.ref?.nativeId));
+     inv=await prepare(job.src,()=>current(j),undefined,s=>s.profile===job.profile&&scoped.has(s.nativeId));
+     if(!current(j))throw Error('来源授权已变化');inventories.set(job.grant,inv);
+    }
+    return (this.o.read??readHistorySlice)(inv,{...j.ref!,archived:job.archived,withTurns:true},cursor,()=>current(j));
+   }});
+ }
+ projectHistoryVisible(e:Pick<HistoricalEvidence,'kind'|'generation'|'anchor'> & {ref?:SessionRef;quote?:string}){
+  if(this.stopped||!this.enabled||this.setting.get()?.value!==1)return false;
+  if(this.stale||!this.planned||Date.now()-this.planned>=20000)this.plan();
+  const history=this.history??=new ProjectHistoryRebuild(this.local);
+  const lookup=this.o.historyEvidence??(this.lookup??=new EvidenceLookup(this.local));
+  if(e.kind==='workspace'){
+   const id=/^history:steward:([1-9]\d*)$/.exec(e.generation)?.[1];if(!id)return false;
+   const row=this.local.prepare("SELECT text FROM steward_message WHERE id=? AND role='user'").get(Number(id));
+   return !!row&&history.isCurrent('s:'+id,e.anchor,hash(String(row.text)),stamp=>lookup.withheldStamp('s:'+id,stamp));
+  }
+  const r=e.ref;if(!r||!e.generation.startsWith('history:'))return false;
+  const job=this.jobs.get(hash(e.generation.slice(8),r.nativeId));
+  return !!job?.src&&job.provider===r.provider&&job.profile===r.profile&&'history:'+job.grant===e.generation&&!this.historyForgotten(r)&&this.permitted(job,this.epoch)&&
+   (job.provider!=='grokbot'||activeGrokProfile(job.src,job.profile))&&history.isCurrent(job.key,e.anchor,job.ver,stamp=>lookup.withheldStamp(job.key,stamp));
  }
  projectProgress(project:string):LocatedEvidence[]{
   if(this.stopped||!this.enabled||this.setting.get()?.value!==1||!project||project.length>100)return [];

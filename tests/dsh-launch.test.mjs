@@ -70,7 +70,12 @@ test('DSH rejects identity mismatch, ambiguous duplicates, future logs and linke
     {cwd:join(f.base,'wrong')},{nativeId:'../escape'},{provider:'codex'}]) {
     assert.equal(await locateDshArtifact(f.source,{...f.target,...patch}),null);
   }
-  f.write({...f.header,id:'wrong-id'});assert.equal(await locateDshArtifact(f.source,f.target),null);f.write(f.header);
+  f.write({...f.header,id:'wrong-id'});assert.equal(await locateDshArtifact(f.source,f.target),null);
+  const noNative={eligible:()=>assert.fail('unverified ID reached native route'),installed:async()=>assert.fail(),open:async()=>assert.fail()};
+  const unresolved=await dshContinuation(f.source,f.target,'open',()=>true,async()=>assert.fail(),noNative);
+  assert.equal(unresolved.outcome,'manual');assert.equal(unresolved.reason,'dsh_target_unverified');
+  assert.equal((await dshContinuation(f.source,f.target,'copy',()=>true,async()=>assert.fail(),noNative)).reason,'dsh_reference');
+  f.write(f.header);
   const future=join(f.session,'session.v5.jsonl');writeFileSync(future,'{}');assert.equal(await locateDshArtifact(f.source,f.target),null);unlinkSync(future);
   const alias=join(f.session,'session.v4.jsonl');writeFileSync(alias,'{}');assert.equal(await locateDshArtifact(f.source,f.target),null);unlinkSync(alias);
   const hard=join(f.base,'other-linked-file');linkSync(f.file,hard);assert.equal(await locateDshArtifact(f.source,f.target),null);unlinkSync(hard);

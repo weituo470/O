@@ -7,11 +7,12 @@ import {readZstdWindow} from './steward-zstd-reader.mjs';
 import {activeGrokProfile} from './sources/grokbot.mjs';
 import type {Provider,SourceConfig} from './sources/contracts.mjs';
 
-export type HistorySession={provider:Provider;profile:string;nativeId:string;archived?:boolean};
+export type HistorySession={provider:Provider;profile:string;nativeId:string;archived?:boolean;withTurns?:boolean};
 type File={path:string;key:string;version:number;mtime:number;size?:number;stamp:string;profile?:string};
-type Result={texts:string[];cursor:string;done:boolean;partial?:boolean;error?:string;excluded?:boolean};
-type Projection={raw:{text:string;ord:number|null}[];base:number|null;partial:boolean;excluded?:boolean};
-type View={key:string;texts:string[];partial:boolean;error?:string;excluded?:boolean};
+export type HistoryTurn={text:string;ord:number|null;at:number|null};
+type Result={texts:string[];turns?:HistoryTurn[];cursor:string;done:boolean;partial?:boolean;error?:string;excluded?:boolean};
+type Projection={raw:HistoryTurn[];base:number|null;partial:boolean;excluded?:boolean};
+type View={key:string;rows:HistoryTurn[];partial:boolean;error?:string;excluded?:boolean};
 export type HistoryInventory={source:SourceConfig;files:Map<string,File[]>;issues:Set<string>;witness?:Map<string,Set<string>>;header?:{key:string;stub:Buffer;end:number};cache?:View};
 const hash=(s:string)=>createHash('sha256').update(s).digest('hex');
 const norm=(s:string)=>process.platform==='win32'?resolve(s).toLowerCase():resolve(s);
@@ -37,7 +38,7 @@ function grokKey(name:string){
  return null;
 }
 /** Names and stat only: no transcript content is read at inventory time. */
-export async function prepareHistorySource(source:SourceConfig,check:()=>boolean,visible?:(s:HistorySession)=>boolean):Promise<HistoryInventory>{
+export async function prepareHistorySource(source:SourceConfig,check:()=>boolean,visible?:(s:HistorySession)=>boolean,selected?:(s:HistorySession)=>boolean):Promise<HistoryInventory>{
  const inv:HistoryInventory={source,files:new Map(),issues:new Set()};
  const {provider,root}=source;
  const walk=async(dir:string,depth:number)=>{
@@ -55,7 +56,7 @@ export async function prepareHistorySource(source:SourceConfig,check:()=>boolean
        id=basename(dirname(p)).replace(/^session-/,'');if(!/^[\w-]{1,160}$/.test(id))continue;key='dsh-current';}
      if(provider==='grokbot'){if(ent.name.endsWith('.kblob'))inv.issues.add('未知哈希副本未读取');const k=grokKey(ent.name);if(!k)continue;
        prof=source.profile+':'+hash(source.profile+'\0'+k.slot).slice(0,32);id=k.id;key='grok-current:'+prof;}
-     if(!id)continue;
+     if(!id||selected&&!selected({provider,profile:prof??source.profile,nativeId:id}))continue;
      try{const st=await inspect(root,p,false);const f={path:p,key,version,mtime:Number(st.mtimeMs),size:Number(st.size),stamp:fingerprint(st),profile:prof};
        const arr=inv.files.get(id)??[];const ix=arr.findIndex(x=>x.key===key);
        if(ix<0)arr.push(f);else if(version>arr[ix].version||(version===arr[ix].version&&f.mtime>arr[ix].mtime))arr[ix]=f;
@@ -81,13 +82,14 @@ export async function prepareHistorySource(source:SourceConfig,check:()=>boolean
  }
  return inv;
 }
-function safeText(value:unknown):string[]{
+export function safeHistoryUserLines(value:unknown):string[]{
  if(typeof value!=='string'||value.length>64*1024)return [];
  // Drop the whole submission if it embeds context, a document, an attachment, code, or recognisable credentials.
  if(/\d[\d -]{7,}\d/u.test(value.replace(/\b(?:19|20)\d{2}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12]\d|3[01])\b/gu,' ')))return [];
  if(/[<>{}`]|(?:^|\n)\s*(?:>|#|[-*] )|(?:^|\n)\s*(?:system|assistant|developer|tool|user|用户|助手|工具)\s*[:：]|(?:https?:\/\/|[a-z]:[\\/]|\\\\|\/home\/|\/Users\/|api[ _-]?key|password|passwd|-----BEGIN|private[ _-]?key|secret\s*[:=：]|(?:token|cookie|authorization|session[ _-]?id)\s*[:=：]|口令|密码|验证码|密钥|令牌|身份证|手机号|银行卡|私钥|bearer\s|sk-[a-z0-9]{6,}|gh[pousr]_|github_pat_|\w+@\w+\.|\b[\da-z_+=/-]{32,}\b)/iu.test(value))return [];
  return value.split(/\n+/u).map(x=>x.trim()).filter(x=>!!x&&x.length<=4000&&!/[\p{Cc}\p{Cf}]/u.test(x)&&!/(?:以下是|引述|引用|转述|转发|摘录|\[渠道[：:]|\[语音\]|他(?:说|要求)|她(?:说|要求)|“|”|「|」|…聊天记录)/u.test(x));
 }
+const safeText=safeHistoryUserLines;
 function bodyOnly(input:string){
  const s=input.trim();
  // Only recognised, anchored client wrappers. Never treat text in the attachment declaration as a user utterance.
@@ -101,13 +103,15 @@ function projectFile(input:Uint8Array,id:string,provider:Provider,compressed:boo
  const result:Projection={raw:[],partial:false,base:null};let bytes=Buffer.from(input.buffer,input.byteOffset,input.byteLength);
  if(compressed){const decoded=decodeZstdFrames(bytes,128*MiB);bytes=decoded.bytes;result.partial=decoded.partial;}
  let textBudget=0;
- const push=(v:unknown,ord:unknown)=>{
+ const push=(v:unknown,ord:unknown,stamp:unknown)=>{
+   const n=typeof stamp==='number'?stamp:typeof stamp==='string'&&/^\d{4}-\d{2}-\d{2}T.*(?:Z|[+-]\d{2}:?\d{2})$/iu.test(stamp)?Date.parse(stamp):NaN;
+   const at=Number.isSafeInteger(n)&&n>=946684800000&&n<=8640000000000000?n:null;
    for(const text of safeText(v)){textBudget+=text.length;if(textBudget>4*MiB||result.raw.length>=100_000){result.partial=true;return;}
-     result.raw.push({text,ord:typeof ord==='number'&&Number.isSafeInteger(ord)?ord:null});}
+     result.raw.push({text,ord:typeof ord==='number'&&Number.isSafeInteger(ord)?ord:null,at});}
  };
  if(provider==='grokbot'){const env=JSON.parse(bytes.toString('utf8'));if(env?.schemaVersion!==1||!Array.isArray(env.value?.entries))throw Error('未知 Grok 缓存格式');
    const v=env.value;result.partial=Number(v.precedingTimestampMs)>0;
-   for(const e of v.entries){if(e?.kind==='message'&&e.role==='user'&&e.fromAgent==null&&e.toAgent==null&&!e.file_name&&!e.isStreaming)push(e.content,null);}
+   for(const e of v.entries){if(e?.kind==='message'&&e.role==='user'&&e.fromAgent==null&&e.toAgent==null&&!e.file_name&&!e.isStreaming)push(e.content,null,e.timestampMs);}
    return result;
  }
  let first=true,seeded=false;const eventProof=new Set<string>(),unknown=new Set<string>();
@@ -127,21 +131,21 @@ function projectFile(input:Uint8Array,id:string,provider:Provider,compressed:boo
    if(provider==='codex'&&r?.type==='event_msg'&&r.payload?.type==='thread_rolled_back')throw Error('未支持的回滚边界');
    if(provider==='dsh'){if(r?.type==='session/end-seed'){seeded=false;continue;}if(seeded||r?.type!=='user/message')continue;
      const d=r.data;if(!d||d.role!=null&&d.role!=='user'||d.source!=null&&d.source.kind!=='user')continue;
-     if(Array.isArray(d.content)&&d.content.every((p:any)=>p?.type==='text'&&typeof p.text==='string'))push(d.content.map((p:any)=>p.text).join('\n'),r.seq);
+     if(Array.isArray(d.content)&&d.content.every((p:any)=>p?.type==='text'&&typeof p.text==='string'))push(d.content.map((p:any)=>p.text).join('\n'),r.seq,r.time);
    }else if(r?.type==='event_msg'&&r.payload?.type==='user_message'){
      const p=r.payload;if(typeof p.message==='string')eventProof.add(hash(p.message));
-     if(typeof p.message==='string'&&(p.text_elements==null||(Array.isArray(p.text_elements)&&!p.text_elements.length)))push(bodyOnly(p.message),r.ordinal);
+     if(typeof p.message==='string'&&(p.text_elements==null||(Array.isArray(p.text_elements)&&!p.text_elements.length)))push(bodyOnly(p.message),r.ordinal,r.timestamp);
    }else if(r?.type==='response_item'&&r.payload?.type==='message'&&r.payload.role==='user'){
      const p=r.payload,prov=p.internal_chat_message_metadata_passthrough?.content_item_metadata;
      if(!Array.isArray(p.content))continue;
      if(Array.isArray(prov)&&prov.length===p.content.length){
        for(let j=0;j<p.content.length;j++){
          const part=p.content[j];
-         if(prov[j]?.provenance?.type==='user'&&part?.type==='input_text'&&typeof part.text==='string')push(bodyOnly(part.text),r.ordinal);
+         if(prov[j]?.provenance?.type==='user'&&part?.type==='input_text'&&typeof part.text==='string')push(bodyOnly(part.text),r.ordinal,r.timestamp);
        }
      }else if(prov==null && p.content.length===1&&p.content[0]?.type==='input_text'&&typeof p.content[0].text==='string'){
        const raw=p.content[0].text;
-       if(witness?.has(hash(raw)))push(bodyOnly(raw),r.ordinal);
+       if(witness?.has(hash(raw)))push(bodyOnly(raw),r.ordinal,r.timestamp);
        else if(safeText(bodyOnly(raw)).length)unknown.add(hash(raw));
      }else if(p.content.some((part:any)=>part?.type==='input_text'&&typeof part.text==='string'&&safeText(bodyOnly(part.text)).length)){result.partial=true;}
    }
@@ -178,7 +182,7 @@ function project(bytes:Buffer,id:string,provider:Provider,z:boolean,witness?:Set
      w.postMessage({bytes:input,id,provider,z,witness},[input.buffer]);}catch{fail();}
  });
 }
-async function readFileScoped(src:SourceConfig,file:File,check:()=>boolean){
+export async function readFileScoped(src:SourceConfig,file:File,check:()=>boolean){
  need(check);const before=await inspect(src.root,file.path,false);if(fingerprint(before)!==file.stamp)throw Error('会话内容刚变化，请重新索引');
  const fd=await open(file.path,'r');try{const st=await fd.stat({bigint:true});
    if(fingerprint(st)!==file.stamp||st.nlink!==1n)throw Error('会话文件已改变');
@@ -191,6 +195,9 @@ async function readFileScoped(src:SourceConfig,file:File,check:()=>boolean){
 }
 type Anchor={p:number;b:number};
 const blockBytes=512*1024;
+function uniqueRows(rows:HistoryTurn[],withTurns?:boolean){
+ const seen=new Set<string>();return rows.filter(r=>{const k=withTurns?JSON.stringify([r.at,r.ord,r.text]):r.text;if(seen.has(k))return false;seen.add(k);return true;});
+}
 /** Large files: durable offsets contain only compressed/plain byte offsets, row offset and stage (no plaintext).
  * Check every whole record for history rollback BEFORE any suggestions are released. */
 async function streamLarge(inv:HistoryInventory,session:HistorySession,f:File,key:string,cursor:string,allowed:()=>boolean):Promise<Result>{
@@ -248,9 +255,9 @@ async function streamLarge(inv:HistoryInventory,session:HistorySession,f:File,ke
      await unchanged();return {texts:[],done:false,partial:part.loss,cursor:last?cur('r',{p:0,b:0},false):cur('v',part.after,part.skip)};
    }
    const rp=await project(Buffer.concat([hb,body]),session.nativeId,provider,false,inv.witness?.get(session.nativeId));
-   await unchanged();const all=[...new Set(rp.raw.map(x=>x.text))],texts=all.slice(offset,offset+80),more=offset+texts.length<all.length;
+   await unchanged();const all=uniqueRows(rp.raw,session.withTurns),turns=all.slice(offset,offset+80),texts=turns.map(r=>r.text),more=offset+texts.length<all.length;
    const done=!more&&last;
-   return {texts,done,partial:rp.partial||part.loss,cursor:done?'':more?cur('r',a,drop,offset+texts.length):cur('r',part.after,part.skip)};
+   return {texts,...(session.withTurns?{turns}:{}),done,partial:rp.partial||part.loss,cursor:done?'':more?cur('r',a,drop,offset+texts.length):cur('r',part.after,part.skip)};
  }finally{await fd.close();}
 }
 export async function readHistorySlice(inv:HistoryInventory,session:HistorySession,cursor:string,check:()=>boolean):Promise<Result>{
@@ -262,7 +269,7 @@ export async function readHistorySlice(inv:HistoryInventory,session:HistorySessi
    const files=(inv.files.get(id)??[]).filter(f=>src.provider!=='grokbot'||f.profile===session.profile)
      .sort((a,b)=>a.version-b.version||a.mtime-b.mtime||a.key.localeCompare(b.key));
    if(!files.length)return failed('索引可见，但未找到匹配的本机文件');
-   const key=hash(JSON.stringify(['native-zstd-v2',src.provider,src.root,session.profile,id,files.map(f=>f.stamp)]));
+   const key=hash(JSON.stringify([session.withTurns?'history-turns-v1':'native-zstd-v2',src.provider,src.root,session.profile,id,files.map(f=>f.stamp)]));
    if(src.provider!=='grokbot'&&(cursor.startsWith('L:')||files.some(f=>(f.size??0)>64*MiB))){
      if(files.length!==1)return failed('超大分页会话的回滚合并超过安全预算',true);
      return await streamLarge(inv,session,files[0],key,cursor,allowed);
@@ -280,13 +287,13 @@ export async function readHistorySlice(inv:HistoryInventory,session:HistorySessi
        if(lines.length>200000)throw Error('会话规模超过单次安全内存预算');
      }
      if(partial)error='含未能验证、损坏、截断或超过安全上限的记录';
-     inv.cache={key,texts:[...new Set(lines.map(l=>l.text))],partial,error};
+     inv.cache={key,rows:uniqueRows(lines,session.withTurns),partial,error};
    }
    const view=inv.cache;need(allowed);
    for(const f of files){ if(fingerprint(await inspect(src.root,f.path,false))!==f.stamp)throw Error('提交前文件已变化'); }
    need(allowed);
-   const texts=view.texts.slice(offset,offset+80),next=offset+texts.length,done=next>=view.texts.length;
+   const turns=view.rows.slice(offset,offset+80),texts=turns.map(r=>r.text),next=offset+texts.length,done=next>=view.rows.length;
    if(done)delete inv.cache;
-   return {texts,done,cursor:done?'':key+':'+next,...(done&&view.partial?{partial:true,error:view.error}:{})};
+   return {texts,...(session.withTurns?{turns}:{}),done,cursor:done?'':key+':'+next,...(done&&view.partial?{partial:true,error:view.error}:{})};
  }catch(e){delete inv.cache;const m=e instanceof Error?e.message:'';return failed(/^[\p{Script=Han}（）、，\s]+$/u.test(m)?m:'文件不可读取、范围变化或解析失败');}
 }

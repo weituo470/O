@@ -115,11 +115,15 @@ export class IndexReader {
   private readonly find;
   private readonly getSnapshot;
 
-  constructor(db: DatabaseSync) {
-    this.find = db.prepare(`SELECT s.origin,s.profile,s.native_id,s.title,s.updated_at,s.visibility,s.archived,s.compressed,
+  constructor(private db: DatabaseSync) {
+    // Rank the whole authorized result set before taking the page. Current
+    // adapters emit UTC ISO strings; normalize offset or invalid legacy values
+    // as well, so lexical order never promotes an older or unknown activity.
+    this.find = db.prepare(`SELECT s.origin,s.profile,s.native_id,s.title,
+      strftime('%Y-%m-%dT%H:%M:%fZ',s.updated_at) AS utc_activity,s.visibility,s.archived,s.compressed,
       s.last_seen,p.last_scan,p.status as source_status ${joinActive}
       WHERE (? = '' OR instr(s.search_title, ?) > 0 OR instr(lower(s.native_id), ?) > 0)
-      ORDER BY s.updated_at DESC,s.origin,s.profile,s.native_id LIMIT 50`);
+      ORDER BY utc_activity DESC NULLS LAST,s.origin,s.profile,s.native_id LIMIT 50`);
     // One read snapshot, even when the worker commits during a status request.
     this.getSnapshot = db.prepare(`SELECT
       (SELECT json_group_array(json_object('provider',provider,'profile',configured_profile,
@@ -138,7 +142,7 @@ export class IndexReader {
       profile: String(row.profile),
       nativeId: String(row.native_id),
       title: row.title === null ? null : String(row.title),
-      updatedAt: row.updated_at === null ? null : String(row.updated_at),
+      updatedAt: row.utc_activity === null ? null : String(row.utc_activity),
       visibility: row.visibility as IndexedSession['visibility'],
       stale: row.source_status === 'unavailable' || row.last_seen !== row.last_scan,
       archived: row.archived === 1,
@@ -146,6 +150,17 @@ export class IndexReader {
     }));
   }
 
+  /** Only after separate artifact consent. Search must not be restricted to the
+   * global Hand page (which has other providers and a 50-row cap). */
+  artifactSessions():IndexedSession[] {
+    return this.db.prepare(`SELECT s.profile,s.native_id,s.title,s.updated_at,s.visibility,s.archived,s.compressed
+      ${joinActive} WHERE s.origin='antigravity' AND s.last_seen=p.last_scan AND p.status IN ('ready','partial')
+      ORDER BY julianday(s.updated_at) DESC NULLS LAST,s.native_id LIMIT 2501`).all().map(row=>({
+      provider:'antigravity',profile:String(row.profile),nativeId:String(row.native_id),
+      title:row.title===null?null:String(row.title),updatedAt:row.updated_at===null?null:String(row.updated_at),
+      visibility:row.visibility as IndexedSession['visibility'],archived:row.archived===1,compressed:row.compressed===1,stale:false,
+    }));
+  }
   status() {
     const row = this.getSnapshot.get()!;
     return {

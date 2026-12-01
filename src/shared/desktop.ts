@@ -19,12 +19,13 @@ export type StewardSuggestion = { title: string; provider: Provider };
 export const STEWARD_EFFORTS=['none','minimal','low','medium','high','xhigh','max','ultra'] as const;
 export type StewardEffort = typeof STEWARD_EFFORTS[number];
 export function isStewardEffort(value:unknown):value is StewardEffort{return STEWARD_EFFORTS.some(e=>e===value);}
-export type StewardOrigin = { kind:'local' } | { kind:'codex'; requested?:string; reported?:string; requestedEffort?:StewardEffort }
+export type StewardOrigin = { kind:'local'; modelPlanningFailed?:true } | { kind:'codex'; requested?:string; reported?:string; requestedEffort?:StewardEffort }
   | {kind:'api'; provider:import('./steward-api.js').ApiProvider; requested:string; reported?:string; requestedEffort?:StewardEffort};
 export type StewardModelCatalog = { defaultModel:string|null; options:{id:string;label:string;efforts?:StewardEffort[];defaultEffort?:StewardEffort|null}[]; catalogNote:string };
 export type StewardModelState = StewardModelCatalog & { selected:string|null; effort:StewardEffort|null };
 export type StewardDelivery='waiting'|'answered'|'failed'|'interrupted';
 export type StewardMessage = { id: number; role: 'user' | 'assistant'; text: string; suggestion?: StewardSuggestion; suggestions?:StewardSuggestion[]; origin?:StewardOrigin;
+  timeline?:import('./project-timeline.js').ProjectTimelineView;
   delivery?:StewardDelivery; sendToken?:string; attachments?:import('./chat-media.js').ChatAttachmentPreview[] };
 export type StewardProfile = { address: string; about: string; share: boolean };
 export const personFacets=['background','strength','goal','longGoal','preference'] as const;
@@ -38,11 +39,16 @@ export type CoverageRow={provider:Provider|'steward';total:number;unread:number;
 export type LocalLearning={enabled:boolean;running:boolean;total:number;unread:number;done:number;partial:number;excluded:number;failed:number;statements:number;candidates:number;updatedAt:number|null;error:string|null;permitted:string[];providers:CoverageRow[];gaps:{provider:Provider|'steward';reason:string;count:number}[]};
 export type Followup={id:number;project:string;facet:string;question:string;reason:string;askedAt:number;mode?:'portrait';choices?:{label:string;answer:string}[]};
 export type StewardLayout={focus:boolean;share:number};
-export type StewardState = { handoffUpdated?:boolean; nickname: string; model:StewardModelState; api?:import('./steward-api.js').ApiSettings; apiNotice?:string; profile: StewardProfile; personCard?:PersonCard; projectContext: boolean; pending: boolean; shortcut: boolean; demo: boolean; messages: StewardMessage[]; memory:{pending:number;confirmed:number;share:boolean}; memoryPage?:MemoryPage; memoryNotice?:string; sendNotice?:string; learning:LocalLearning; registry:{projects:number;docs:number;skipped:number}; sourceCoverage:{provider:Provider;available:boolean;files:number;skipped:number;failed:number}[]; inquiry:Followup|null; askEnabled:boolean; portraitTask?:{active:boolean;answered:number;limit:number};portraitOpened?:boolean };
+export type StewardState = { artifactAccess?:StewardArtifactAccess; openLoopsRequested?:true; handoffUpdated?:boolean; nickname: string; model:StewardModelState; api?:import('./steward-api.js').ApiSettings; apiNotice?:string; profile: StewardProfile; personCard?:PersonCard; projectContext: boolean; pending: boolean; shortcut: boolean; demo: boolean; messages: StewardMessage[]; memory:{pending:number;confirmed:number;share:boolean}; memoryPage?:MemoryPage; memoryNotice?:string; sendNotice?:string; learning:LocalLearning; registry:{projects:number;docs:number;skipped:number}; sourceCoverage:{provider:Provider;available:boolean;files:number;skipped:number;failed:number}[]; inquiry:Followup|null; askEnabled:boolean; portraitTask?:{active:boolean;answered:number;limit:number};portraitOpened?:boolean };
+export type StewardArtifactAccess={available:boolean;enabled:boolean;prompt:boolean;files:{id:string;name:string}[];detail?:string};
 export type StewardCommand =
+  | import('./project-timeline.js').TimelineCommand
   | { op: 'state' | 'hide' }
   | { op:'local-report';report:'handoff'|'scope' }
   | { op: 'project-context'; enabled: boolean }
+  | { op:'artifact-access'; enabled:boolean }
+  | { op:'artifact-recheck' }
+  | { op:'artifact-reveal'; id:string }
   | { op: 'rename'; nickname: string }
   | { op: 'profile'; profile: StewardProfile; expected?:StewardProfile }
   | { op:'person-card' }
@@ -169,12 +175,12 @@ export type HandCommand =
   | { op: 'status' | 'hide' | 'quit' | 'demo' }
   | { op: 'shortcut'; value: Shortcut };
 
-export type ContinuationAction = 'open' | 'terminal' | 'copy' | 'reveal';
+export type ContinuationAction = 'open' | 'terminal' | 'copy' | 'copy-title' | 'reveal';
 export type ContinuationResult = {
   outcome: 'requested' | 'manual' | 'unavailable' | 'selected';
   reason: 'desktop_requested' | 'desktop_unavailable' | 'terminal_requested' | 'preview_only' | 'missing_takeover' | 'inactive_account'
     | 'grok_bot_requested' | 'grok_bot_unavailable' | 'dsh_session_requested' | 'dsh_session_unavailable' | 'dsh_file_selected_requested'
-    | 'dsh_selected' | 'dsh_bridge_needed' | 'dsh_bridge_not_ready'
+    | 'dsh_selected' | 'dsh_bridge_needed' | 'dsh_bridge_not_ready' | 'dsh_target_unverified'
     | 'stale_source' | 'missing_source' | 'invalid_location' | 'invalid_thread_id'
     | 'codex_unavailable' | 'terminal_unavailable' | 'launch_failed' | 'grok_reference' | 'dsh_reference' | 'desktop_reference' | 'claude_web_requested' | 'manual_command';
   fallback: string | null;
@@ -198,6 +204,8 @@ export type WorkspaceStatus = {
 };
 
 export type DesktopBridge = {
+  openLoopCount?:()=>Promise<number>;
+  openLoops:(command:import('./open-loops.js').OpenLoopCommand)=>Promise<import('./open-loops.js').OpenLoopState>;
   dispatch:(command:import('./delegation.js').DispatchCommand)=>Promise<import('./delegation.js').DispatchState|import('./delegation.js').FolderChoice>;
   settlements:(command:import('./settlements.js').SettlementCommand)=>Promise<import('./settlements.js').SettlementPageState>;
   getWorkspaceStatus: () => Promise<WorkspaceStatus>;

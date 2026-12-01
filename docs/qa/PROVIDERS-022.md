@@ -19,6 +19,10 @@
 
 扩展调用 DSH 的 uiWorkspace.openSession；输入只接受已存在的本地普通非归档 ID。Windows 只调用扩展自己的辅助功能控件，不按标题猜测、不给聊天输入框发键盘消息。若控件不就绪或缺少确切回执，不自动重试、不把打开资源管理器当成打开会话。移除：更多 → 会话目录 → 管理来源权限 → DSH 原会话跳转扩展 → 移除扩展。
 
+**手边的 Windows 托盘边界（2026-11-30）**：DSH Desktop 关闭窗口和退出进程不同。旧适配器在进程仍在、窗口已隐藏时，既不走冷启动，也不能读取隐藏窗口的跳转控件。用户主动点击普通会话时，应先经已验证的 DSH 单实例机制显示现有窗口，再按完整会话 ID 定位；单实例唤醒不是打开原会话的证明。若索引记录与唯一的原会话文件无法核对，O 应指明失败在文件核对阶段，不应要求重装扩展。[DSH 官方桌面说明](https://github.com/deepseek-ai/deepseek-harness/blob/master/apps/desktop/README.md#closing-the-window-and-quitting)
+
+真机复验：让 DSH 先停留在另一会话，并分别在**窗口可见**和**收进托盘**两种情况下，从 O「手边」点击同一普通会话。两次都要核对 DSH 桌面主视图显示的确为同一个目标 ID；只把窗口唤醒、只选中同名项、只打开文件或创建新会话都不通过。此步骤会改变用户当前窗口，不随正常回归或更新自动运行。
+
 以下说明基于 DSH Desktop 0.2.0-rc.2 与 npm CLI 0.1.0-rc.7 的软件行为，版本变更后应复验。
 
 - Desktop 发布包的入口识别 `dsh://open`（可有尾斜杠），动作是将主窗口带到前台；会话行则调用应用内部的 `uiWorkspace.openSession(sessionId)`。没有核实可供外部应用使用的会话链接。[官方 Desktop 说明](https://github.com/deepseek-ai/deepseek-harness/blob/master/apps/desktop/README.md)和[Workspace 用户操作](https://github.com/deepseek-ai/deepseek-harness/blob/master/packages/client/ui-workspace/README.md)分别说明这两个边界。复制 ID 不等于复制可打开的 URL。

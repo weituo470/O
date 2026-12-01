@@ -1,22 +1,26 @@
 {
   "name": "o-desktop",
   "productName": "O",
-  "version": "0.2.25",
+  "version": "0.2.30",
   "private": true,
   "type": "module",
   "main": "dist/desktop/main/index.mjs",
   "packageManager": "pnpm@10.16.0",
-  "engines": { "node": "^22.22.0 || >=24.13.0" },
+  "engines": {
+    "node": "^22.22.0 || >=24.13.0"
+  },
   "scripts": {
     "build": "tsc -p tsconfig.desktop.json && vite build",
     "dev": "pnpm build && node scripts/dev.mjs",
     "dev:fixture": "pnpm build && node scripts/dev.mjs --fixture",
     "dev:plan-probe": "electron scripts/plan-probe/main.mjs",
     "qa:plan-probe": "node --test tests/plan-probe.test.mjs tests/plan-probe-ui.test.mjs",
+    "qa:steward-lookup": "pnpm build && node --test --test-concurrency=1 tests/steward-grounded.test.mjs tests/steward-artifacts.test.mjs tests/steward-artifact-flow.test.mjs tests/steward-search.test.mjs tests/steward-locate-intent.test.mjs tests/steward-locate-evidence.test.mjs tests/steward-project-sources.test.mjs tests/steward-send-locate.test.mjs",
     "qa:steward-api": "pnpm build && node --test --test-concurrency=1 tests/steward-api.test.mjs tests/steward-api-ui.test.mjs",
     "typecheck": "tsc -p tsconfig.desktop.json --noEmit && tsc -p tsconfig.renderer.json",
-    "test": "pnpm build && node scripts/package-win.mjs && node --test --test-concurrency=1 tests/m0.test.mjs tests/m1.test.mjs tests/m2.test.mjs tests/m3.test.mjs tests/m4.test.mjs tests/m5.test.mjs tests/flow-store.test.mjs tests/flow-ui.test.mjs tests/river-layout.test.mjs tests/river-ui.test.mjs tests/return-suggestions.test.mjs tests/return-suggestions-ui.test.mjs tests/provider-marks.test.mjs tests/desktop-link.test.mjs tests/wt-live.test.mjs tests/grokbot-launch.test.mjs tests/dsh-launch.test.mjs tests/provider-ui.test.mjs tests/new-desktop-sources.test.mjs tests/dsh-extension.test.mjs tests/dsh-native.test.mjs tests/dsh-setup.test.mjs tests/default-permissions.test.mjs tests/hand-onboard.test.mjs tests/delegation.test.mjs tests/delegation-ui.test.mjs tests/steward.test.mjs tests/steward-media.test.mjs tests/steward-send-locate.test.mjs tests/steward-models.test.mjs tests/steward-model-ui.test.mjs tests/steward-model-store.test.mjs tests/steward-api.test.mjs tests/steward-api-ui.test.mjs tests/steward-memory.test.mjs tests/steward-learning.test.mjs tests/steward-inquiry.test.mjs tests/steward-portrait.test.mjs tests/steward-portrait-ui.test.mjs tests/steward-layout-choices-ui.test.mjs tests/steward-choices.test.mjs tests/steward-card.test.mjs tests/steward-card-ui.test.mjs tests/steward-history.test.mjs tests/steward-history-large.test.mjs tests/steward-zstd-reader.test.mjs tests/steward-search.test.mjs tests/steward-project-sources.test.mjs tests/steward-discovery.test.mjs tests/steward-portfolio.test.mjs tests/steward-evidence.test.mjs tests/cloud-backup.test.mjs tests/huawei-drive.test.mjs tests/task-settlement.test.mjs tests/settlement-scoring.test.mjs tests/grok-task-ratings.test.mjs tests/codex-task-ratings.test.mjs tests/task-policy.test.mjs tests/settlement-collector.test.mjs tests/settlements-ui.test.mjs tests/settlement-inbox.test.mjs tests/settlement-bridge.test.mjs tests/settlement-connector.test.mjs tests/settlement-delivery-e2e.test.mjs tests/device-scope.test.mjs tests/steward-handoff.test.mjs tests/steward-handoff-ui.test.mjs tests/tray-index-refresh.test.mjs tests/source-consent-generation.test.mjs tests/handoff-reminder.test.mjs tests/handoff-reminder-ui.test.mjs",
-    "qa:device-brain": "pnpm typecheck && pnpm build && node --test --test-concurrency=1 tests/device-scope.test.mjs tests/steward-handoff.test.mjs tests/steward-handoff-ui.test.mjs tests/tray-index-refresh.test.mjs tests/source-consent-generation.test.mjs tests/handoff-reminder.test.mjs tests/handoff-reminder-ui.test.mjs tests/m2.test.mjs tests/m3.test.mjs tests/m5.test.mjs tests/cloud-backup.test.mjs tests/steward-learning.test.mjs tests/default-permissions.test.mjs tests/steward-send-locate.test.mjs tests/steward-api.test.mjs tests/steward-model-store.test.mjs",
+    "test": "pnpm build && node scripts/package-win.mjs && node --test --test-concurrency=1 tests/m0.test.mjs tests/m1.test.mjs tests/m2.test.mjs tests/m3.test.mjs tests/m4.test.mjs tests/m5.test.mjs tests/flow-store.test.mjs tests/flow-ui.test.mjs tests/forest-layout.test.mjs tests/river-layout.test.mjs tests/river-ui.test.mjs tests/return-suggestions.test.mjs tests/return-suggestions-ui.test.mjs tests/provider-marks.test.mjs tests/desktop-link.test.mjs tests/wt-live.test.mjs tests/grokbot-launch.test.mjs tests/dsh-launch.test.mjs tests/provider-ui.test.mjs tests/new-desktop-sources.test.mjs tests/dsh-extension.test.mjs tests/dsh-native.test.mjs tests/dsh-setup.test.mjs tests/default-permissions.test.mjs tests/hand-onboard.test.mjs tests/hand-recents-ui.test.mjs tests/steward-grounded.test.mjs tests/steward-artifacts.test.mjs tests/steward-artifact-flow.test.mjs tests/delegation.test.mjs tests/delegation-ui.test.mjs tests/steward.test.mjs tests/steward-media.test.mjs tests/steward-locate-intent.test.mjs tests/steward-locate-evidence.test.mjs tests/steward-send-locate.test.mjs tests/steward-models.test.mjs tests/steward-model-ui.test.mjs tests/steward-model-store.test.mjs tests/steward-api.test.mjs tests/steward-api-ui.test.mjs tests/steward-memory.test.mjs tests/steward-learning.test.mjs tests/steward-inquiry.test.mjs tests/steward-portrait.test.mjs tests/steward-portrait-ui.test.mjs tests/steward-layout-choices-ui.test.mjs tests/steward-choices.test.mjs tests/steward-card.test.mjs tests/steward-card-ui.test.mjs tests/steward-history.test.mjs tests/steward-history-large.test.mjs tests/steward-zstd-reader.test.mjs tests/steward-search.test.mjs tests/steward-project-sources.test.mjs tests/steward-discovery.test.mjs tests/steward-portfolio.test.mjs tests/steward-evidence.test.mjs tests/cloud-backup.test.mjs tests/huawei-drive.test.mjs tests/task-settlement.test.mjs tests/settlement-scoring.test.mjs tests/grok-task-ratings.test.mjs tests/codex-task-ratings.test.mjs tests/task-policy.test.mjs tests/settlement-collector.test.mjs tests/settlements-ui.test.mjs tests/settlement-inbox.test.mjs tests/settlement-bridge.test.mjs tests/settlement-connector.test.mjs tests/settlement-delivery-e2e.test.mjs tests/device-scope.test.mjs tests/steward-handoff.test.mjs tests/steward-handoff-ui.test.mjs tests/tray-index-refresh.test.mjs tests/source-consent-generation.test.mjs tests/handoff-reminder.test.mjs tests/handoff-reminder-ui.test.mjs tests/open-loop-detect.test.mjs tests/open-loop-folder.test.mjs tests/open-loop-sources.test.mjs tests/open-loop-service.test.mjs tests/open-loop-ui.test.mjs tests/project-timeline.test.mjs tests/project-timeline-workspace.test.mjs tests/project-history-rebuild.test.mjs tests/project-timeline-registry.test.mjs tests/project-timeline-evaluation.test.mjs tests/project-timeline-desktop.test.mjs tests/evidence-export.test.mjs tests/evidence-png.test.mjs tests/project-evidence-replay.test.mjs",
+    "qa:device-brain": "pnpm typecheck && pnpm build && node --test --test-concurrency=1 tests/device-scope.test.mjs tests/steward-handoff.test.mjs tests/steward-handoff-ui.test.mjs tests/tray-index-refresh.test.mjs tests/source-consent-generation.test.mjs tests/handoff-reminder.test.mjs tests/handoff-reminder-ui.test.mjs tests/m2.test.mjs tests/m3.test.mjs tests/m5.test.mjs tests/cloud-backup.test.mjs tests/steward-learning.test.mjs tests/default-permissions.test.mjs tests/steward-locate-intent.test.mjs tests/steward-locate-evidence.test.mjs tests/steward-send-locate.test.mjs tests/steward-api.test.mjs tests/steward-model-store.test.mjs",
+    "qa:open-loops": "pnpm typecheck && pnpm build && node --test --test-concurrency=1 tests/open-loop-detect.test.mjs tests/open-loop-folder.test.mjs tests/open-loop-sources.test.mjs tests/open-loop-service.test.mjs tests/open-loop-ui.test.mjs",
     "qa:all": "pnpm test",
     "qa:cloud-backup": "tsc -p tsconfig.desktop.json && node --test tests/cloud-backup.test.mjs tests/huawei-drive.test.mjs",
     "qa:m0": "pnpm build && node --test tests/m0.test.mjs",
@@ -24,13 +28,18 @@
     "qa:m2": "pnpm build && node --test tests/m2.test.mjs",
     "qa:m3": "pnpm build && node --test tests/m3.test.mjs",
     "package:win": "pnpm build && node scripts/package-win.mjs",
+    "package:mac": "node scripts/package-mac.mjs",
     "install:win": "pwsh.exe -NoProfile -File scripts/install-win.ps1",
     "release:win:local": "pnpm qa:all && pnpm install:win",
     "qa:m4": "pnpm package:win && node --test tests/m4.test.mjs",
     "qa:m5": "pnpm build && node --test tests/m5.test.mjs",
-    "inventory:fixture": "tsc -p tsconfig.desktop.json && node scripts/inventory-fixture.mjs"
+    "inventory:fixture": "tsc -p tsconfig.desktop.json && node scripts/inventory-fixture.mjs",
+    "qa:project-memory": "pnpm typecheck && pnpm build && node --test --test-concurrency=1 tests/project-timeline.test.mjs tests/project-timeline-workspace.test.mjs tests/project-history-rebuild.test.mjs tests/project-timeline-registry.test.mjs tests/project-timeline-evaluation.test.mjs tests/project-timeline-desktop.test.mjs tests/evidence-export.test.mjs tests/evidence-png.test.mjs tests/project-evidence-replay.test.mjs"
   },
-  "dependencies": { "react": "19.3.1", "react-dom": "19.3.1" },
+  "dependencies": {
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  },
   "devDependencies": {
     "@types/node": "24.13.2",
     "@types/react": "19.3.0",
@@ -39,5 +48,9 @@
     "typescript": "5.9.3",
     "vite": "8.3.8"
   },
-  "pnpm": { "onlyBuiltDependencies": ["electron"] }
+  "pnpm": {
+    "onlyBuiltDependencies": [
+      "electron"
+    ]
+  }
 }

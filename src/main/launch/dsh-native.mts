@@ -37,11 +37,12 @@ public static class DshOwnedWindow {
  [DllImport("user32.dll")] static extern bool IsIconic(IntPtr h);
  [DllImport("user32.dll")] static extern bool ShowWindowAsync(IntPtr h,int command);
  [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr h);
- public static IntPtr[] For(int[] pids){var found=new List<IntPtr>();var ids=new HashSet<int>(pids);
+ public static IntPtr[] MatchWindows(int[] pids,bool visibleOnly){var found=new List<IntPtr>();var ids=new HashSet<int>(pids);
  EnumWindows((h,p)=>{int id; GetWindowThreadProcessId(h,out id);
- if(ids.Contains(id) && IsWindowVisible(h) && GetWindow(h,4)==IntPtr.Zero){var b=new StringBuilder(100);
+ if(ids.Contains(id) && (!visibleOnly || IsWindowVisible(h)) && GetWindow(h,4)==IntPtr.Zero){var b=new StringBuilder(100);
  GetClassName(h,b,b.Capacity);if(b.ToString()=="Chrome_WidgetWin_1")found.Add(h);}return true;},IntPtr.Zero);return found.ToArray();}
  public static bool Enabled(IntPtr h){return IsWindowEnabled(h);}
+ public static bool Visible(IntPtr h){return IsWindowVisible(h);}
  public static void Reveal(IntPtr h){if(IsIconic(h))ShowWindowAsync(h,9);SetForegroundWindow(h);}
 }
 '@
@@ -56,8 +57,23 @@ public static class DshOwnedWindow {
  }
  function Window {
    $ids=@(Processes); if(!$ids.Count){return [IntPtr]::Zero}
-   $hs=[DshOwnedWindow]::For([int[]]$ids)
+   $hs=[DshOwnedWindow]::MatchWindows([int[]]$ids,$true)
    if($hs.Count -ne 1 -or ![DshOwnedWindow]::Enabled($hs[0])){return [IntPtr]::Zero};return $hs[0]
+ }
+ function TrayWindow {
+   $ids=@(Processes);if(!$ids.Count){return [IntPtr]::Zero}
+   # No title guessing. A modal/disabled, visible, missing or ambiguous window is not a tray wake candidate.
+   $hs=[DshOwnedWindow]::MatchWindows([int[]]$ids,$false)
+   if($hs.Count -ne 1 -or [DshOwnedWindow]::Visible($hs[0]) -or ![DshOwnedWindow]::Enabled($hs[0])){return [IntPtr]::Zero}
+   return $hs[0]
+ }
+ function RequestKnownDesktop {
+   # In the pinned Windows binary second-instance invokes focusPrimaryWindow on the existing owner.
+   # No URI handler, argv payload, shell, profile switch, restart or session selection occurs here.
+   $startInfo=New-Object Diagnostics.ProcessStartInfo
+   $startInfo.FileName=$binary;$startInfo.WorkingDirectory=[IO.Path]::GetDirectoryName($binary)
+   $startInfo.UseShellExecute=$false
+   $child=[Diagnostics.Process]::Start($startInfo);if($child){$child.Dispose()}
  }
  $rootLabel='ALL root:'+$env:ALL_DSH_NATIVE_ROOT
  $native=$env:ALL_DSH_NATIVE_ID;$ackLabel='ALL selected:'+$native
@@ -86,16 +102,22 @@ public static class DshOwnedWindow {
    return @{Group=$group; Edit=$edit; Button=$btn}
  }
  $w=Window
- if($w -eq [IntPtr]::Zero -and $env:ALL_DSH_NATIVE_START -ceq '1' -and @(Processes).Count -eq 0){
-   Gate 'START'
-   if(@(Processes).Count -ne 0){Quit 'ABSENT'}
-   # Explicit user "open"; start only the known installed application, no args.
-   $startInfo=New-Object Diagnostics.ProcessStartInfo
-   $startInfo.FileName=$binary;$startInfo.WorkingDirectory=[IO.Path]::GetDirectoryName($binary)
-   $startInfo.UseShellExecute=$false
-   $null=[Diagnostics.Process]::Start($startInfo)
+ if($w -eq [IntPtr]::Zero -and $env:ALL_DSH_NATIVE_START -ceq '1'){
+   $hidden=TrayWindow
+   if($hidden -ne [IntPtr]::Zero){
+     Gate 'WAKE'
+     if((TrayWindow) -ne $hidden){Quit 'ABSENT'}
+   }else{
+     if(@(Processes).Count -ne 0){Quit 'ABSENT'}
+     Gate 'START'
+     if(@(Processes).Count -ne 0){Quit 'ABSENT'}
+   }
+   RequestKnownDesktop
    $until=[DateTime]::UtcNow.AddSeconds(7)
-   do{$w=Window;if($w -ne [IntPtr]::Zero -and (BridgeGroup $w)){break};Start-Sleep -Milliseconds 150}while([DateTime]::UtcNow -lt $until)
+   do{$w=Window
+      if($hidden -ne [IntPtr]::Zero -and $w -ne [IntPtr]::Zero -and $w -ne $hidden){Quit 'ABSENT'}
+      if($w -ne [IntPtr]::Zero -and (BridgeGroup $w)){break};Start-Sleep -Milliseconds 150
+   }while([DateTime]::UtcNow -lt $until)
  }
  $group=BridgeGroup $w
  if(!$group){Quit 'ABSENT'}
@@ -162,10 +184,11 @@ export async function runDshBridgeProbe(ps:string,script:string,env:NodeJS.Proce
     child.stdin.on('error',()=>{}); // normal race with a helper closing its pipe
     lines.on('line',line=>{
       if(finished||result!==null)return;
-      if(line==='START'||line==='EXPAND'||line==='EDIT'||line==='INVOKE'||line==='FOCUS'){
-        const allowed=current() && (line==='START'?!startAllowed&&!expanded&&!edited&&env.ALL_DSH_NATIVE_START==='1':
+      if(line==='START'||line==='WAKE'||line==='EXPAND'||line==='EDIT'||line==='INVOKE'||line==='FOCUS'){
+        const launch=line==='START'||line==='WAKE';
+        const allowed=current() && (launch?!startAllowed&&!expanded&&!edited&&env.ALL_DSH_NATIVE_START==='1':
           line==='EXPAND'?!expanded&&!edited:line==='EDIT'?!edited:line==='INVOKE'?edited&&!permitted:invoked&&!focus);
-        if(allowed){if(line==='START')startAllowed=true;else if(line==='EXPAND')expanded=true;else if(line==='EDIT')edited=true;
+        if(allowed){if(launch)startAllowed=true;else if(line==='EXPAND')expanded=true;else if(line==='EDIT')edited=true;
           else if(line==='INVOKE')permitted=true;else focus=true;}
         child.stdin.write(allowed?'go\n':'stop\n');return;
       }

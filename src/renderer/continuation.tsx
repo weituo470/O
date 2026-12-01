@@ -26,7 +26,8 @@ const reasonText: Record<ContinuationResult['reason'], string> = {
   dsh_session_requested: '已向 DSH 发出请求，但没有收到目标会话的确认。未重复启动，请在 DSH 核对。',
   dsh_selected: 'DSH 已选中原会话，返回的会话 ID 与所选目标一致。',
   dsh_bridge_needed: '首次使用请允许 O 启用本地跳转扩展。只需一次，不用绑定每条会话。',
-  dsh_bridge_not_ready: '扩展已安装，但 DSH 的跳转控件尚未就绪。请保存工作并重新打开 DSH 后再试。',
+  dsh_bridge_not_ready: '扩展已安装，但没有找到可确认的 DSH 跳转控件。请先从托盘显示 DSH 主窗口，再点这条会话；不必重装扩展。',
+  dsh_target_unverified: 'O 找到了索引记录，但没能把它核对到唯一的 DSH 原会话文件。没有切换会话；请刷新会话目录后再试。',
   dsh_session_unavailable: '未打开原会话。当前 DSH 只支持直接打开默认来源中的普通会话；可查看下方记录信息。',
   dsh_file_selected_requested: '已请求资源管理器选中日志文件；此操作不切换 DSH 对话。',
   manual_command: '请在 PowerShell 中运行恢复命令。',
@@ -43,7 +44,7 @@ type ControlProps = {
 
 function SourceContinuation({ session, fixture = false, disabled = false, compact, run, renderPrimary, variant }: ControlProps) {
   const lock = useRef(false);
-  const [pending, setPending] = useState<'open'|'copy'|'reveal'|'setup'|null>(null);
+  const [pending, setPending] = useState<'open'|'copy'|'copy-title'|'reveal'|'setup'|null>(null);
   const [setup,setSetup]=useState(false), [reveal,setReveal]=useState(false);
   const [view, setView] = useState(false);
   const [fileRef,setFileRef] = useState<string|null>(null);
@@ -54,7 +55,7 @@ function SourceContinuation({ session, fixture = false, disabled = false, compac
   const [unavailable, setUnavailable] = useState(false);
   const grok = session.provider === 'grokbot';
   const label = fixture ? '预览会话定位' : session.stale ? '查看上次定位' : session.provider==='claude'?'在网页打开 Claude 会话':
-    session.provider==='antigravity'?'查看反重力会话定位':grok ? '定位这个 Bot' : '在 DSH 打开原会话';
+    session.provider==='antigravity'?'手动定位到反重力（不能一键直跳）':grok ? '定位这个 Bot' : '在 DSH 打开原会话';
   const openHelp = fixture ? '演示不会打开真实应用。'
     : session.stale ? '记录不在最新索引内，仅可查看上次定位。'
     : session.provider==='antigravity'?'显示原标题和 ID，不会新建会话。'
@@ -69,7 +70,7 @@ function SourceContinuation({ session, fixture = false, disabled = false, compac
     catch{setNote('无法启用 DSH 跳转，可先定位原文件。');}
     finally{lock.current=false;setPending(null);}
   }
-  async function request(action:'open'|'copy'|'reveal') {
+  async function request(action:'open'|'copy'|'copy-title'|'reveal') {
     if (lock.current || disabled) return;
     lock.current=true; setPending(action); setNote('');if(action==='open')setConfirmed(false);
     try {
@@ -79,7 +80,9 @@ function SourceContinuation({ session, fixture = false, disabled = false, compac
       if(action==='open' || denied){setSetup(!denied && r.reason==='dsh_bridge_needed');setReveal(!denied && r.canRevealDsh===true);
         setConfirmed(!denied && r.outcome==='selected' && r.reason==='dsh_selected');}
       setFileRef(!denied && !fixture && session.provider==='dsh' && r.fallbackKind==='reference' && r.fallback?.includes('\n') ? r.fallback : null);
-      if (action==='copy' && r.fallback) setNote(r.reason==='manual_command' ? '已复制恢复命令；请在 PowerShell 中运行。' : '已复制会话定位，未打开来源应用。');
+      if(action==='copy-title' && r.fallback)setNote('已复制原标题。在反重力的会话搜索框粘贴即可查找；没有自动跳转。');
+      else if (action==='copy' && r.fallback) setNote(r.reason==='manual_command' ? '已复制恢复命令；请在 PowerShell 中运行。' : '已复制会话定位，未打开来源应用。');
+      else if(action==='open' && session.provider==='antigravity' && r.reason==='desktop_reference')setNote('目前不能一键切回反重力桌面的原会话。可用下方原标题在反重力中查找。');
       else if (r.reason==='preview_only') setNote('这是示例定位，没有启动真实应用。');
       else if(action==='reveal' && r.reason==='dsh_reference')setNote('未收到资源管理器的选中回执，可在下方核对日志路径。');
       else if(r.reason!=='dsh_selected')setNote(reasonText[r.reason]);
@@ -89,7 +92,7 @@ function SourceContinuation({ session, fixture = false, disabled = false, compac
       setNote(action==='copy' ? '复制失败，请刷新来源后再试。' : '没有收到系统回执。请先核对来源状态，避免重复启动。');
     } finally { lock.current=false; setPending(null); }
   }
-  const loading = pending==='copy' ? '正在复制…' : pending==='setup'?'正在检查扩展设置…':pending==='reveal'?'正在定位日志…':'正在定位…';
+  const loading = pending==='copy' || pending==='copy-title' ? '正在复制…' : pending==='setup'?'正在检查扩展设置…':pending==='reveal'?'正在定位日志…':'正在定位…';
   return <div className="resume-controls" aria-busy={!!pending}>
     {renderPrimary({label:pending==='open' ? loading : label,disabled:disabled || !!pending,busy:!!pending,click:() => void request('open')})}
     {!compact && <p className={variant==='flow'?'flow-action-note':'results-note'}>{openHelp}</p>}
@@ -97,6 +100,8 @@ function SourceContinuation({ session, fixture = false, disabled = false, compac
     {(pending || note) && <div className="continuation" role="status">{pending ? loading : note}</div>}
     {view && !unavailable && <>{setup && <button type="button" disabled={disabled || !!pending} onClick={()=>void enableBridge()}>启用 DSH 一键跳转</button>}
       <SessionLocator row={session} fileRef={fileRef}/>
+      {session.provider==='antigravity' && !session.stale && session.title?.trim() && <button className="flow-secondary" type="button" data-testid={variant+'-copy-title'} disabled={disabled||!!pending}
+        onClick={()=>void request('copy-title')}>复制搜索标题</button>}
       {reveal && <button type="button" className="flow-secondary" data-testid={variant+'-reveal-log'} disabled={disabled || !!pending} onClick={()=>void request('reveal')}>在资源管理器中查看日志</button>}
       <button className="flow-secondary" type="button" data-testid={variant+'-copy'} disabled={disabled || !!pending}
         onClick={() => void request('copy')}>{pending==='copy'?loading:'复制会话定位'}</button></>}

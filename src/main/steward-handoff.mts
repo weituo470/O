@@ -27,7 +27,7 @@ export function handoffQuery(input:string):Query|null{
 
 /** No event is a claim of completion. Read current local items and only their explicit,
  * still-visible bindings. Titles, directory inference and names never join two records. */
-export function handoffBrief(db:DatabaseSync, flow:Pick<FlowStore,'snapshot'>, query:Query, now=Date.now()):Result{
+export function handoffBrief(db:DatabaseSync, flow:Pick<FlowStore,'snapshot'>, query:Query, now=Date.now(), hasTimeline?:(itemId:string)=>boolean):Result{
   const rows=query.name?
     db.prepare('SELECT id,name,intent,confirmed_progress,next_step,blocker,closed FROM work_item WHERE name=? COLLATE NOCASE ORDER BY id LIMIT 2').all(query.name):
     db.prepare('SELECT id,name,intent,confirmed_progress,next_step,blocker,closed FROM work_item WHERE closed=0 ORDER BY at_hand DESC,updated_at DESC,id LIMIT 4').all();
@@ -53,6 +53,8 @@ export function handoffBrief(db:DatabaseSync, flow:Pick<FlowStore,'snapshot'>, q
   }
   const observedTakeovers:NonNullable<Result['observedTakeovers']>=[];
   const links:Result['links']=[],blocks=picked.map(item=>{
+    if(hasTimeline?.(String(item.id)))return ['「'+cut(item.name,96)+'」','负责人、已确认进展：请问「交接简报：'+cut(item.name,96)+'」展开最新项目记忆和依据。',
+      '下一步（事项档案）：'+(cut(item.next_step,280)||'尚未填写。'),'阻碍（事项档案）：'+(cut(item.blocker,280)||'尚未填写。')].join('\n');
     const hits=bound.filter(b=>b.item_id===item.id).flatMap(b=>{
       const s=visible.get(JSON.stringify([b.origin,b.profile,b.native_id]));
       return s?[{s,takeover:b.takeover===1,at:activity(s,now)}]:[];

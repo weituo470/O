@@ -16,7 +16,9 @@ The loop uses sample data from the browser demo. It doesn't open a real session.
 
 ## What you can do
 
-- **Quick search (手边)** is where you find a past chat and pick up where you left off. You can also browse the project river or use suggested sessions. O distinguishes opening the original chat from locating it. [Supported sources](docs/qa/PROVIDERS-022.md)
+- **Ask who worked on a project, who owns it now, and what is verified.** Each finding has inspectable evidence. Correct the record or save the answer and its sources as one local PNG; unknowns stay unknown. [Project memory](docs/PROJECT-MEMORY.md)
+
+- **Quick search (手边)** is where you find a past chat and pick up where you left off. Browse the project map or use suggested sessions. O distinguishes opening the original chat from locating it. [Supported sources](docs/qa/PROVIDERS-022.md)
 - **The Steward (总管)** is the assistant you ask about project progress and handoff notes. Bring your own DeepSeek, Claude, or OpenAI-compatible API. ChatGPT sign-in and Codex installation are not required to configure an API. [Model setup and test status](docs/qa/STEWARD-MULTI-API.md)
 - **Keep a delivery record.** Task cards track outcomes, time, and scores. Agent self-scores and human ratings stay separate; a score does not mark the work accepted. [Rating collection and limits](docs/qa/AUTO-TASK-RATINGS.md)
 

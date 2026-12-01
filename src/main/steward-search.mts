@@ -49,6 +49,30 @@ function features(s:string){
  return set;
 }
 type Hit={job:string;matched:number;exact:boolean};
+function exactProjectJobs(db:DatabaseSync,term:string,mac:(domain:string,s:string)=>Uint8Array):string[]{
+  const q=evidenceTerm('本机查：'+term);
+  if(!q||stop.has(q))return [];
+  return db.prepare(`SELECT DISTINCT t.job FROM evidence_term e JOIN evidence_turn t ON t.id=e.turn
+   JOIN steward_learn_job j ON j.job=t.job AND j.visible=1 AND j.state IN ('done','partial','unread')
+   WHERE e.term=? AND NOT EXISTS(SELECT 1 FROM evidence_fact x JOIN steward_memory m ON m.id=x.fact
+    WHERE x.turn=t.id AND m.status='forgotten')`).all(mac('keyword',q)).map(r=>String(r.job));
+}
+function isTurnWithheld(db:DatabaseSync,job:string,stamp:string,hasTombstones:boolean){
+ const b=Buffer.from(stamp,'hex');
+ const legacy="SELECT 1 FROM evidence_turn t JOIN evidence_fact f ON f.turn=t.id JOIN steward_memory m ON m.id=f.fact WHERE t.job=? AND t.stamp=? AND m.status='forgotten' LIMIT 1";
+ return hasTombstones?!!db.prepare('SELECT 1 FROM evidence_withdrawn_turn WHERE job=? AND stamp=? UNION ALL '+legacy).get(job,b,job,b):!!db.prepare(legacy).get(job,b);
+}
+export type ProjectEvidenceIndex=Pick<EvidenceLookup,'exactJobs'|'turnStamp'|'withheld'|'withheldStamp'>;
+/** Inspect an existing index at its source without copying its private lexemes or modifying an old schema. */
+export function readOnlyProjectEvidence(db:DatabaseSync):ProjectEvidenceIndex{
+ if(db.prepare('PRAGMA query_only').get()?.query_only!==1)throw Error('正文证据需使用只读连接。');
+ const secret=db.prepare('SELECT secret FROM evidence_secret WHERE id=1').get()?.secret;
+ if(!(secret instanceof Uint8Array)||secret.length!==32)throw Error('本机证据索引不可核对。');
+ const mac=(domain:string,s:string)=>createHmac('sha256',secret).update(domain+'\0'+s).digest().subarray(0,16);
+ const turnStamp=(raw:string)=>mac('turn',norm(raw)).toString('hex');
+ const withheldStamp=(job:string,stamp:string)=>isTurnWithheld(db,job,stamp,!!db.prepare("SELECT 1 FROM sqlite_schema WHERE name='evidence_withdrawn_turn' AND type='table'").get());
+ return {turnStamp,withheldStamp,exactJobs:term=>exactProjectJobs(db,term,mac),withheld:(job,raw)=>withheldStamp(job,turnStamp(raw))};
+}
 export class EvidenceLookup{
  private secret:Uint8Array;private insert;private put;private link;private fid;
  constructor(private db:DatabaseSync){
@@ -57,6 +81,13 @@ export class EvidenceLookup{
     CREATE TABLE IF NOT EXISTS evidence_term(term BLOB NOT NULL,turn INTEGER NOT NULL,PRIMARY KEY(term,turn)) WITHOUT ROWID;
     CREATE INDEX IF NOT EXISTS evidence_term_turn ON evidence_term(turn);
     CREATE TABLE IF NOT EXISTS evidence_fact(turn INTEGER NOT NULL,fact INTEGER NOT NULL,PRIMARY KEY(turn,fact)) WITHOUT ROWID;
+    CREATE TABLE IF NOT EXISTS evidence_withdrawn_turn(job TEXT NOT NULL,stamp BLOB NOT NULL,PRIMARY KEY(job,stamp)) WITHOUT ROWID;
+    CREATE TRIGGER IF NOT EXISTS evidence_remember_withdrawal AFTER UPDATE OF status ON steward_memory
+      WHEN NEW.status='forgotten' BEGIN
+        INSERT OR IGNORE INTO evidence_withdrawn_turn SELECT t.job,t.stamp FROM evidence_turn t JOIN evidence_fact f ON f.turn=t.id WHERE f.fact=NEW.id;
+      END;
+    INSERT OR IGNORE INTO evidence_withdrawn_turn SELECT t.job,t.stamp FROM evidence_turn t JOIN evidence_fact f ON f.turn=t.id
+      JOIN steward_memory m ON m.id=f.fact WHERE m.status='forgotten';
     CREATE TRIGGER IF NOT EXISTS evidence_drop_lexemes AFTER DELETE ON evidence_turn BEGIN
       DELETE FROM evidence_term WHERE turn=OLD.id;DELETE FROM evidence_fact WHERE turn=OLD.id;END;
     CREATE TRIGGER IF NOT EXISTS evidence_drop_changed AFTER UPDATE OF version,visible,state ON steward_learn_job
@@ -70,12 +101,22 @@ export class EvidenceLookup{
   this.fid=db.prepare(memoryIdBySignature);
  }
  private mac(domain:string,s:string){return createHmac('sha256',this.secret).update(domain+'\0'+s).digest().subarray(0,16);}
+ turnStamp(raw:string){return this.mac('turn',norm(raw)).toString('hex');}
+ withheld(job:string,raw:string){return this.withheldStamp(job,this.turnStamp(raw));}
+ withheldStamp(job:string,stamp:string){
+  return isTurnWithheld(this.db,job,stamp,true);
+ }
  add(job:string,raw:string,candidates:MemoryDiscovery[]){
   if(raw.length>4000||sensitive.test(raw)||meta.test(raw)||isEvidenceQuestion(raw))return;
   const s=norm(raw),f=features(s);if(!f.size)return;
   const row=this.insert.get(job,this.mac('turn',s));if(!row)return;
   for(const c of candidates){const sig=memorySignature(c.kind,c.project,c.facet,c.value),k=this.fid.get(sig,sig);if(k)this.link.run(row.id,k.id);}
   for(const word of f)this.put.run(this.mac('keyword',word),row.id);
+ }
+ // Project lookup ranks by native session activity, not by when this machine
+ // learned a word. Do not truncate to the first page of chat search results.
+ exactJobs(term:string):string[]{
+  return exactProjectJobs(this.db,term,(d,v)=>this.mac(d,v));
  }
  query(input:string):Hit[]{
   const q=evidenceTerm(input);if(!q)return [];

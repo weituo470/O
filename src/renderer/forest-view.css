@@ -1,0 +1,80 @@
+.forest{container-type:inline-size;border:1px solid #cedbd5;border-radius:17px;overflow:hidden;background:#fff;color:#213b3a;min-width:0}
+.forest-head,.forest-options,.forest-footer{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:14px 20px}
+.forest-head{padding-block:18px 13px;flex-wrap:wrap}
+.forest-intro{display:flex;align-items:center;gap:13px;min-width:0}
+.forest-intro h2{margin:0;line-height:1.2;font-size:21px;color:#1b3b36;font-weight:740;letter-spacing:.02em}
+.forest-intro p{margin:4px 0 0;color:#536b67;font-size:14px;line-height:1.4}
+.forest-mark{display:grid;place-items:center;flex:none;width:47px;height:47px;background:#ecf4f2;color:#275e55;border:1px solid #d3e3dd;border-radius:13px}
+.forest button,.forest select{font:inherit}
+.forest button{cursor:pointer}
+.forest :is(button,select):focus-visible,.forest-stage:focus-visible{outline:2px solid #5140a0;outline-offset:3px}
+.forest-ranges{display:flex;padding:3px;background:#f1f5f3;border:1px solid #d6e3dd;border-radius:9px}
+.forest .forest-ranges button{padding:6px 12px;font-size:14px;font-weight:650;border:1px solid transparent;border-radius:6px;white-space:nowrap;background:transparent;color:#45645e;min-height:34px}
+.forest .forest-ranges button[aria-pressed=true]{border-color:#c9dad1;background:#fff;color:#184d40;box-shadow:0 1px 2px #153f3120}
+.forest-options{padding-block:4px 11px;color:#536b67;font-size:13px;flex-wrap:wrap}
+.forest-options b{margin-inline-start:6px;color:#284e48;font-weight:650}
+.forest .forest-options select{border:1px solid #d5dfd9;background:#fcfdfb;color:#284e48;border-radius:7px;max-width:100%;min-width:min(152px,100%);min-height:34px;padding:3px 7px}
+.forest-stage{isolation:isolate;position:relative;min-width:0;height:clamp(345px,49cqw,510px);overflow:hidden;cursor:grab;touch-action:none;border-block:1px solid #d9e1e3;background-color:#f8fafb;background-image:radial-gradient(circle,#d9e1e4 .85px,transparent 1.05px);background-size:19px 19px}
+.forest-stage.is-orbiting{cursor:grabbing}
+.forest-stage:focus-visible{outline-offset:-3px}
+.forest-links{position:absolute;inset:0;pointer-events:none}
+.forest .forest-tree-label{position:absolute;z-index:5;transform:translate(-50%,-50%);display:grid;gap:1px;text-align:center;white-space:nowrap;border:1px solid var(--tone);border-radius:10px;padding:7px 14px;background:var(--tone);color:white;box-shadow:0 2px 5px #192b3d1f,0 0 0 4px #ffffffd9}
+.forest .forest-tree-label:disabled{cursor:default;opacity:1}
+.forest .forest-tree-label:not(:disabled):is(:hover,:focus-visible,[aria-expanded=true]){box-shadow:0 0 0 3px color-mix(in srgb,var(--tone) 25%,white)}
+.forest .forest-tree-label b{font-size:16px;line-height:1.25;font-weight:700}
+.forest .forest-tree-label span{font-size:12px;line-height:1.4;opacity:.95;font-variant-numeric:tabular-nums}
+.forest .forest-node{min-height:0;position:absolute;transform:translate(-50%,-50%);display:grid;place-items:center;width:36px;height:36px;padding:0;background:#fff;border:1.5px solid color-mix(in srgb,var(--tone) 65%,white);color:var(--tone);border-radius:50%;box-shadow:0 2px 4px #26344615;touch-action:manipulation;cursor:pointer}
+.forest .forest-node[data-forest-node=group]{border-radius:9px}
+.forest .forest-node[data-shared-project=true]{border:2.5px solid transparent;background:linear-gradient(#fff,#fff) padding-box,var(--rim) border-box}
+.forest .forest-node[data-shared-project=true] .forest-node-count{white-space:nowrap;min-width:25px;right:-13px;top:-8px;font-variant-numeric:tabular-nums}
+.forest .forest-node[data-shared-project=true] .forest-node-text{font-weight:720}
+.forest .forest-node:is(:hover,:focus-visible,[aria-pressed=true]){border-color:var(--tone);box-shadow:0 0 0 3px color-mix(in srgb,var(--tone) 20%,white)}
+.forest-node .provider-logo{display:block}
+.forest-node-text{position:absolute;top:calc(100% + 3px);left:50%;transform:translateX(-50%);padding:1px 4px;max-width:112px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;background:#f8fafbf5;color:#31434c;font-size:13px;line-height:18px;font-weight:620}
+.forest-node-count{position:absolute;top:-6px;right:-9px;padding:0 4px;min-width:17px;border:1px solid white;background:var(--tone);color:white;font-size:11px;font-weight:700;line-height:16px;border-radius:10px}
+.forest-empty-note{margin:0;position:absolute;bottom:7px;inset-inline:10px;pointer-events:none;text-align:center;font-size:12px;color:#456156}
+.forest-sessions{position:absolute;z-index:80;inset-block-start:11px;inset-inline-end:11px;width:min(350px,calc(100% - 22px));max-height:calc(100% - 22px);overflow:auto;overscroll-behavior:contain;cursor:default;background:#fff;border:1px solid #c6d8cf;border-radius:10px;box-shadow:0 8px 22px #294f4740}
+.forest-sessions header,.forest-sessions footer{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:8px 11px;background:#f5f8f5}
+.forest-sessions header small,.forest-sessions li small{display:block;color:#526b65;font-size:12px}
+.forest-group-context{padding:8px 11px 10px;background:#fbfcfc;border-bottom:1px solid #e1e8e7}
+.forest-group-context small{color:#51636a;font-size:12px}
+.forest-group-context>div{display:flex;flex-wrap:wrap;gap:4px 12px;margin-top:3px}
+.forest-group-context span{display:inline-flex;align-items:center;gap:4px;color:var(--tone);font-size:13px;font-weight:650}
+.forest-group-context span::before{content:'';width:9px;height:3px;border-radius:2px;background:var(--tone)}
+.forest .forest-group-context select{width:100%;min-height:34px;margin-top:8px;background:#fff;border:1px solid #cdd9d7;border-radius:6px;color:#344f55;padding:3px}
+.forest-sessions li .forest-session-tracks{color:#344f55}
+.forest-sessions ul{padding:0 8px;margin:0;list-style:none}
+.forest-sessions li+li{border-top:1px solid #e3eae4}
+.forest-sessions li button{display:flex;align-items:center;gap:9px;text-align:start;width:100%;padding:8px 4px;border:0;background:#fff;color:#254340;min-height:40px}
+.forest-sessions li button:hover{background:#f2f6f3}
+.forest-sessions li span{min-width:0;overflow-wrap:anywhere}
+.forest-sessions li svg{flex:none}
+.forest .forest-sessions header button,.forest .forest-sessions footer button,.forest .forest-camera button{background:#fff;border:1px solid #cddbd3;border-radius:6px;color:#2a5448;min-height:32px;min-width:32px;padding:3px 8px;font-size:13px}
+.forest-sessions button:disabled{opacity:.52;cursor:default}
+.forest-footer{flex-wrap:wrap;font-size:13px;min-height:54px;color:#536b67;padding-block:8px}
+.forest-footer b{font-size:16px;color:#256152}
+.forest-shared-total{display:inline-block;margin-inline-start:10px;color:#344f55;font-weight:650}
+.forest-footer .forest-unassigned{border:0;background:none;color:#4b4386;padding:5px 7px;text-decoration:underline;text-underline-offset:3px;min-height:32px}
+.forest-camera{display:flex;align-items:center;gap:7px}
+.forest-camera span{min-width:36px;text-align:center;font-variant-numeric:tabular-nums}
+.forest-help{display:flex;flex-wrap:wrap;align-items:center;gap:6px 17px;margin:0;border-top:1px solid #edf1ee;padding:10px 20px;color:#50616a;font-size:13px;line-height:1.5}
+.forest-key{display:flex;align-items:center;gap:6px}
+.forest-key i{width:20px;height:0;border-top:2px solid #60747c}
+.forest-key .dashed{border-top-style:dashed}
+.forest-tip{margin-left:auto}
+@container (max-width:850px){.forest-node-text{max-width:78px}}
+@container (max-width:620px){
+  .forest-head,.forest-options,.forest-footer,.forest-help{padding-inline:11px}
+  .forest-stage{height:clamp(350px,72cqw,405px)}
+  .forest-stage.has-shared{height:clamp(420px,84cqw,475px)}
+  .forest .forest-tree-label b{font-size:13px}
+  .forest .forest-tree-label span{font-size:11px}
+  .forest-node-text{max-width:74px;font-size:12px}
+  .forest .forest-tree-label{padding:6px 9px}
+  .forest-tip{margin-left:0}
+}
+@container (max-width:440px){
+  .forest .forest-node{width:32px;height:32px}
+  .forest-node .provider-logo{width:16px;height:16px}
+  .forest-intro h2{font-size:19px}
+}

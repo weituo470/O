@@ -36,7 +36,7 @@ function summary(v:string){
  return '';
 }
 // No recursive crawl; no commands, account files, dot folders or path obtained from a chat.
-export function registeredSources(registry:string,bases:string[]):ProjectSourceReport{
+export function registeredSources(registry:string,bases:string[],focusName?:string):ProjectSourceReport{
  const out:ProjectSourceReport={entries:[],readFiles:0,skipped:0,present:false};let rows:unknown;
  try{rows=JSON.parse(read(registry,2*1024*1024,true)).projects;out.present=Array.isArray(rows);}catch{return out;}
  if(!Array.isArray(rows))return out;
@@ -46,6 +46,10 @@ export function registeredSources(registry:string,bases:string[]):ProjectSourceR
   const dir=resolve(row.path),key=hash(fold(dir)+'\0'+name);
   if(seen.has(key))continue;seen.add(key);
   const hints:Hint[]=[];
+  // Retain identity counts for shared directories but don't visit unrelated project files in a scoped replay.
+  if(focusName&&name.normalize('NFKC').trim().toLowerCase()!==focusName.normalize('NFKC').trim().toLowerCase()){
+    out.entries.push({key,name,folderKey:'workspace:'+hash(fold(dir)),hints});continue;
+  }
   for(const [f,desc] of [['role','角色'],['status','登记状态'],['lastTask','上次任务']] as const){const t=safeLine(row[f]);if(t)hints.push({source:'项目登记 · '+desc,text:t});}
   if(bases.some(base=>within(resolve(base),dir)&&!relative(resolve(base),dir).split(/[\\/]/u).some(x=>x.startsWith('.')||/^(?:AppData|node_modules)$/iu.test(x)))){
     for(const file of ['README.md','STATUS.md']){

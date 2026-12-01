@@ -20,3 +20,6 @@
 *.pfx
 *.p12
 *.log
+
+# Retired machine-specific inspection helper. The public read-only replay accepts a project parameter.
+/scripts/verify-game-town-history.mjs

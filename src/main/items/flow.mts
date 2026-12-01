@@ -85,6 +85,7 @@ class Names<T> {
     (node.ends ??= new Set()).add(value);
   }
   equal(raw:string) { return this.exact.get(norm(raw)) ?? []; }
+  ambiguous(raw:string) { return (this.exact.get(norm(raw))?.size ?? 0)>1; }
   in(title: string) {
     const hits = new Set<T>();
     const word = (ch: string|undefined) => !!ch && /[a-z0-9]/u.test(ch);
@@ -122,7 +123,7 @@ export class FlowStore {
       stale: false, inactive: false, canResume: row.resume_kind === 'codex-thread' };
   }
   async continueSession(value: unknown, action: unknown, ports: LaunchPorts, preview: boolean): Promise<ContinuationResult> {
-    if (action !== 'open' && action !== 'copy' && action !== 'terminal' && action !== 'reveal') throw new Error('Invalid continuation request');
+    if (action !== 'open' && action !== 'copy' && action !== 'copy-title' && action !== 'terminal' && action !== 'reveal') throw new Error('Invalid continuation request');
     const r = validatedRef(value), initial = this.location(r);
     const unavailable = {outcome:'unavailable',reason:'missing_source',fallback:null} as const;
     if (!initial) return unavailable;
@@ -193,7 +194,15 @@ export class FlowStore {
       const imputed = matches?.size === 1;
       const dir = seed.dir ?? (imputed ? matches.values().next().value! : null);
       const names = itemNames.in(title);
-      if (dir) for (const itemId of itemNames.equal(dir.name)) names.add(itemId);
+      if (dir) {
+        // A basename shared by multiple actual paths cannot identify an item.
+        // A session title echoing that same name is not independent evidence.
+        const ambiguousBasename=directoryNames.ambiguous(dir.name);
+        for (const itemId of itemNames.equal(dir.name)) {
+          if (ambiguousBasename) names.delete(itemId);
+          else names.add(itemId);
+        }
+      }
       const bound = takeovers.get(id) ?? bindings.get(id);
       const signals = semantic(title);
       if (dir) {
