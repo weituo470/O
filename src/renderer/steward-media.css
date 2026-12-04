@@ -10,6 +10,27 @@
 .steward-media-tools {display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:2px 10px;padding:0 2px;color:#665d77;font-size:13px;}
 .steward-shell .steward-media-tools button {display:inline-flex;align-items:center;gap:5px;min-height:34px;padding:2px 5px;border:0;background:transparent;color:#57408e;}
 .steward-media-tools button:not(:disabled):hover {background:#f0e9fa;}
+.steward-media-tools>span {margin-left:auto;font-size:12px;}
+.steward-more-tools {position:relative;margin-left:1px;}
+.steward-more-tools>summary {cursor:pointer;display:grid;place-items:center;width:34px;height:34px;border-radius:8px;list-style:none;color:#625775;}
+.steward-more-tools>summary::-webkit-details-marker{display:none;}
+.steward-more-tools>summary:hover,.steward-more-tools[open]>summary{background:#eee9f5;}
+.steward-more-tools>div {position:absolute;z-index:6;bottom:calc(100% + 4px);right:0;display:grid;gap:2px;background:#fff;border:1px solid #dcd5e6;border-radius:10px;padding:5px;box-shadow:0 8px 26px #29213620;min-width:10em;}
+.steward-more-tools:not([open])>div {display:none;}
+.steward-shell .steward-more-tools button {justify-content:flex-start;padding:5px 10px;text-align:left;border-radius:6px;white-space:nowrap;}
+.steward-routing {font-size:14px;color:#665d77;}
+.steward-task-card {max-width:38em;margin:7px 0 3px;padding:13px 15px;border:1px solid #d8d3e4;border-radius:12px;background:#f9f8fb;line-height:1.55;}
+.steward-task-card header {display:flex;align-items:center;justify-content:space-between;gap:12px;}
+.steward-task-title {display:inline-flex;align-items:center;gap:7px;font-size:15px;font-weight:650;color:#40364e;}
+.steward-task-state {font-size:12px;font-weight:600;color:#56476b;}
+.steward-task-card[data-state=done] .steward-task-state {color:#206849;}
+.steward-task-card[data-state=blocked] .steward-task-state {color:#8b4928;}
+.steward-task-card p {font-size:14px;margin:6px 0 0;overflow-wrap:anywhere;white-space:pre-wrap;}
+.steward-task-card .steward-task-confirmation {color:#332b41;font-weight:550;}
+.steward-task-card small {display:block;margin-top:6px;color:#61556e;font-size:12px;}
+.steward-task-actions {display:flex;gap:6px;flex-wrap:wrap;margin-top:10px;}
+.steward-shell .steward-task-actions button {padding:5px 11px;min-height:34px;border-radius:7px;border:1px solid #d3cbdc;background:#fff;color:#4f4362;font:inherit;font-size:14px;}
+.steward-shell .steward-task-actions button:first-child {background:#58458f;color:white;border-color:#58458f;}
 .steward-media-list {display:flex;align-items:stretch;gap:6px;flex-wrap:wrap;min-width:0;padding:2px 2px 5px;margin:0;list-style:none;}
 .steward-media-list>li {display:flex;align-items:center;gap:5px;min-width:0;max-width:100%;padding:3px 5px;border:1px solid #dcd4e8;border-radius:8px;background:#fff;color:#3b3350;}
 .steward-media-label {white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:13px;max-width:14ch;}

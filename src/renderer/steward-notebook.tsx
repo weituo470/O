@@ -32,6 +32,10 @@ export function StewardNotebook({state,close,personOnly=false}:{state:StewardSta
     <header><h2 ref={title} tabIndex={-1}>{personOnly?'关于你的线索':'总管记忆'}</h2><button onClick={close}>{personOnly?'返回人物卡':'返回聊天'}</button></header>
     {!personOnly&&<section className="learning-coverage" aria-label="本机整理范围">
       <h3>{!l.enabled?'本机整理已暂停':l.unread?'正在读已有记录':'本机整理已开启'}</h3>
+      {l.enabled&&!l.permitted.length&&state.sourceCoverage.some(s=>['codex','dsh','grokbot'].includes(s.provider))&&<div>
+        <p>整理已开启，但当前没有工具的正文学习授权。标题仍然能搜；只在发言中出现的词可能找不到。</p>
+        <button disabled={busy||state.pending} onClick={()=>void change({op:'learning',enabled:true})}>核对本机来源授权…</button>
+      </div>}
       <p>{l.total?'已检查 '+(l.total-l.unread)+' / '+l.total+' 条记录，其中完整 '+l.done+'、非本人排除 '+l.excluded+'、部分 '+l.partial+'、失败 '+l.failed+'。':'从已经接入的工具开始。总管会先找证据，再来问你。'}</p>
       <details><summary>看范围与缺口</summary>
         <p>已授权正文：{l.permitted.map(s=>origin[s]??s).join('、')||'无'}。只整理本机可见记录，不代表云端全部历史。</p>

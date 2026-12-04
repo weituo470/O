@@ -16,6 +16,8 @@ The loop uses sample data from the browser demo. It doesn't open a real session.
 
 ## What you can do
 
+- **Address multiple agents through the Steward.** Preview a standing instruction, then confirm the recipients. Rule-file readbacks and actual chat replies are reported separately. [Coverage and limits (Chinese)](docs/STEWARD-BROADCAST.md)
+
 - **Ask who worked on a project, who owns it now, and what is verified.** Each finding has inspectable evidence. Correct the record or save the answer and its sources as one local PNG; unknowns stay unknown. [Project memory](docs/PROJECT-MEMORY.md)
 
 - **Quick search (手边)** is where you find a past chat and pick up where you left off. Browse the project map or use suggested sessions. O distinguishes opening the original chat from locating it. [Supported sources](docs/qa/PROVIDERS-022.md)

@@ -36,5 +36,9 @@ const bridge: DesktopBridge = {
   },
   settlements:(command)=>ipcRenderer.invoke('all:task-settlements',command),
   dispatch:(command)=>ipcRenderer.invoke('all:steward-dispatch',command),
+  broadcast:(command)=>ipcRenderer.invoke('o:steward-broadcast',command),
+  grokSetup:(op)=>ipcRenderer.invoke('o:grok-setup',op),
+  stewardIntent:(text)=>ipcRenderer.invoke('o:steward-intent',text),
+  desktopTask:(command)=>ipcRenderer.invoke('o:desktop-task',command),
 };
 contextBridge.exposeInMainWorld('allDesktop', bridge);

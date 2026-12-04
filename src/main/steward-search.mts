@@ -1,5 +1,6 @@
 import {createHmac,randomBytes} from 'node:crypto';
 import type {DatabaseSync} from 'node:sqlite';
+import {parseAnySessionTopicQuery} from '../shared/session-topic.js';
 import type {MemoryDiscovery} from './steward-discovery.mjs';
 import {memoryIdBySignature,memorySignature} from './steward-memory.mjs';
 const norm=(s:string)=>s.normalize('NFKC').toLowerCase().trim().replace(/\s+/gu,' ');
@@ -34,7 +35,7 @@ export function evidenceTerm(raw:unknown):string{
  return s.length>=2&&s.length<=96&&!sensitive.test(s)&&!meta.test(s)?s:'';
 }
 const stop=new Set('的是 这个 那个 这些 那些 项目 工具 什么 哪些 请问 我们 如何 可能 是否 可以 一下 你们 以及 现在 然后 因为 进行 的话 帮我 the this that what with and for from have has their'.split(' '));
-function features(s:string){
+export function evidenceFeatures(s:string){
  const set=new Set<string>();const add=(t:string)=>{if(t.length>=2&&t.length<=40&&!stop.has(t))set.add(t);};
  const words=[...s.matchAll(/[\p{Script=Han}]+|[\p{Script=Latin}\p{N}][\p{Script=Latin}\p{N}_-]{0,39}/gu)];
  for(let i=0;i<words.length;i++){
@@ -107,8 +108,8 @@ export class EvidenceLookup{
   return isTurnWithheld(this.db,job,stamp,true);
  }
  add(job:string,raw:string,candidates:MemoryDiscovery[]){
-  if(raw.length>4000||sensitive.test(raw)||meta.test(raw)||isEvidenceQuestion(raw))return;
-  const s=norm(raw),f=features(s);if(!f.size)return;
+  if(raw.length>4000||sensitive.test(raw)||meta.test(raw)||isEvidenceQuestion(raw)||parseAnySessionTopicQuery(raw))return;
+  const s=norm(raw),f=evidenceFeatures(s);if(!f.size)return;
   const row=this.insert.get(job,this.mac('turn',s));if(!row)return;
   for(const c of candidates){const sig=memorySignature(c.kind,c.project,c.facet,c.value),k=this.fid.get(sig,sig);if(k)this.link.run(row.id,k.id);}
   for(const word of f)this.put.run(this.mac('keyword',word),row.id);
@@ -120,7 +121,7 @@ export class EvidenceLookup{
  }
  query(input:string):Hit[]{
   const q=evidenceTerm(input);if(!q)return [];
-  const words=[...features(q)].filter(w=>w!==q).sort((a,b)=>b.length-a.length).slice(0,30);
+  const words=[...evidenceFeatures(q)].filter(w=>w!==q).sort((a,b)=>b.length-a.length).slice(0,30);
   if(stop.has(q)&&!words.length)return [];
   const tokens=[q,...words];const p=tokens.map(()=>'?').join(',');
   // Require a single native user utterance to witness the terms. Do not synthesize phrases across turns.

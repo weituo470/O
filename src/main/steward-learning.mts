@@ -1,4 +1,4 @@
-import {createHash} from 'node:crypto';
+import {bodyHash as hash,bodySourceKey,bodyRevision as revision} from './steward-body-key.mjs';
 import type {DatabaseSync, StatementSync} from 'node:sqlite';
 import {resolve,posix,win32} from 'node:path';
 import {StewardMemory} from './steward-memory.mjs';
@@ -27,11 +27,9 @@ type Options={workspace:DatabaseSync;local:DatabaseSync;memory:StewardMemory;sou
   /** Injection for isolated tests only, never supplied by renderer. */
   prepare?:typeof prepareHistorySource;read?:typeof readHistorySlice};
 type Job={key:string;grant:string;src?:SourceConfig;provider:Origin;profile:string;nativeId:string;ver:string;archived:boolean;hint?:string;weakHint?:boolean;truncated?:boolean};
-const hash=(...parts:unknown[])=>createHash('sha256').update(JSON.stringify(parts)).digest('hex');
 const labels:Record<Origin,string>={...PROVIDER_NAMES,steward:'总管对话'};
 const fromLive=`FROM session_directory s JOIN index_source a ON a.provider=s.origin AND a.configured_profile=s.configured_profile AND a.active_profile=s.profile
     WHERE a.enabled=1 AND a.status IN ('ready','partial') AND a.last_scan=s.last_seen AND s.origin=? AND s.configured_profile=? AND s.profile=?`;
-const revision=(r:Record<string,unknown>)=>JSON.stringify([DISCOVERY_REVISION,r.updated_at??'',r.compressed??0,r.archived??0,r.visibility??'']);
 const whereLive='cursor=? AND version=? AND visible=1 AND state=\'unread\'';
 /** No transcript cache. Only opaque job IDs, positions, permission receipts and coverage counters. */
 export class StewardLearning {
@@ -71,8 +69,7 @@ export class StewardLearning {
  private sourceKey(s:SourceConfig){
   // Unversioned body grants cannot prove there was no past disconnect: require
   // explicit learning consent once on upgrade, without changing the index ID.
-  return hash('body-source-v2',s.provider,s.profile,process.platform==='win32'?resolve(s.root).toLowerCase():resolve(s.root),
-   this.generation.get(sourceConsentGenerationKey(s.provider))?.value??null);
+  return bodySourceKey(s,this.generation.get(sourceConsentGenerationKey(s.provider))?.value);
  }
  private allowedSources(){
   const grants=new Set(this.local.prepare('SELECT key FROM steward_learn_grant').all().map(r=>String(r.key)));
@@ -98,6 +95,7 @@ export class StewardLearning {
   this.local.exec('BEGIN IMMEDIATE');
   try{
    this.local.prepare("INSERT OR REPLACE INTO steward_settings VALUES('learning-v1',?)").run(+yes);
+   this.local.prepare("INSERT INTO steward_settings VALUES('topic-body-generation',1) ON CONFLICT(key) DO UPDATE SET value=value+1").run();
    this.local.prepare('DELETE FROM steward_learn_grant').run();
    if(yes)for(const src of this.o.sources().filter(s=>!metadataOnly(s.provider))){
     const a=this.active.get(src.provider,src.profile);

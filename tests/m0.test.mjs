@@ -83,7 +83,7 @@ test('A02: audited IO, local-only renderer, minimal bridge and tray lifecycle', 
     // not replace this allowlist with "contains", or generic IPC could slip in.
     assert.deepEqual(result.renderer.bridge, ['openLoops','openLoopCount','getWorkspaceStatus', 'refreshDirectory', 'searchTitles',
       'workItems', 'continueItem', 'hand', 'review', 'sourcePermissions', 'onHandRequested',
-      'flow', 'returnSuggestions', 'continueSession', 'setFlowTrack', 'steward', 'onStewardFocus', 'onStewardChanged','settlements','dispatch']);
+      'flow', 'returnSuggestions', 'continueSession', 'setFlowTrack', 'steward', 'onStewardFocus', 'onStewardChanged','settlements','dispatch','broadcast','grokSetup','stewardIntent','desktopTask']);
     for (const name of ['require', 'process', 'ipcRenderer', 'shell']) {
       assert.equal(result.renderer[name], 'undefined');
     }

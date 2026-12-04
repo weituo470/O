@@ -19,7 +19,7 @@ export type StewardSuggestion = { title: string; provider: Provider };
 export const STEWARD_EFFORTS=['none','minimal','low','medium','high','xhigh','max','ultra'] as const;
 export type StewardEffort = typeof STEWARD_EFFORTS[number];
 export function isStewardEffort(value:unknown):value is StewardEffort{return STEWARD_EFFORTS.some(e=>e===value);}
-export type StewardOrigin = { kind:'local'; modelPlanningFailed?:true } | { kind:'codex'; requested?:string; reported?:string; requestedEffort?:StewardEffort }
+export type StewardOrigin = { kind:'local'; modelPlanningFailed?:true;reviewTopicAccess?:true } | { kind:'codex'; requested?:string; reported?:string; requestedEffort?:StewardEffort }
   | {kind:'api'; provider:import('./steward-api.js').ApiProvider; requested:string; reported?:string; requestedEffort?:StewardEffort};
 export type StewardModelCatalog = { defaultModel:string|null; options:{id:string;label:string;efforts?:StewardEffort[];defaultEffort?:StewardEffort|null}[]; catalogNote:string };
 export type StewardModelState = StewardModelCatalog & { selected:string|null; effort:StewardEffort|null };
@@ -39,13 +39,14 @@ export type CoverageRow={provider:Provider|'steward';total:number;unread:number;
 export type LocalLearning={enabled:boolean;running:boolean;total:number;unread:number;done:number;partial:number;excluded:number;failed:number;statements:number;candidates:number;updatedAt:number|null;error:string|null;permitted:string[];providers:CoverageRow[];gaps:{provider:Provider|'steward';reason:string;count:number}[]};
 export type Followup={id:number;project:string;facet:string;question:string;reason:string;askedAt:number;mode?:'portrait';choices?:{label:string;answer:string}[]};
 export type StewardLayout={focus:boolean;share:number};
-export type StewardState = { artifactAccess?:StewardArtifactAccess; openLoopsRequested?:true; handoffUpdated?:boolean; nickname: string; model:StewardModelState; api?:import('./steward-api.js').ApiSettings; apiNotice?:string; profile: StewardProfile; personCard?:PersonCard; projectContext: boolean; pending: boolean; shortcut: boolean; demo: boolean; messages: StewardMessage[]; memory:{pending:number;confirmed:number;share:boolean}; memoryPage?:MemoryPage; memoryNotice?:string; sendNotice?:string; learning:LocalLearning; registry:{projects:number;docs:number;skipped:number}; sourceCoverage:{provider:Provider;available:boolean;files:number;skipped:number;failed:number}[]; inquiry:Followup|null; askEnabled:boolean; portraitTask?:{active:boolean;answered:number;limit:number};portraitOpened?:boolean };
+export type StewardState = { remembersTopicMetadata?:boolean; artifactAccess?:StewardArtifactAccess; openLoopsRequested?:true; handoffUpdated?:boolean; nickname: string; model:StewardModelState; api?:import('./steward-api.js').ApiSettings; apiNotice?:string; profile: StewardProfile; personCard?:PersonCard; projectContext: boolean; pending: boolean; shortcut: boolean; demo: boolean; messages: StewardMessage[]; memory:{pending:number;confirmed:number;share:boolean}; memoryPage?:MemoryPage; memoryNotice?:string; sendNotice?:string; learning:LocalLearning; registry:{projects:number;docs:number;skipped:number}; sourceCoverage:{provider:Provider;available:boolean;files:number;skipped:number;failed:number}[]; inquiry:Followup|null; askEnabled:boolean; portraitTask?:{active:boolean;answered:number;limit:number};portraitOpened?:boolean };
 export type StewardArtifactAccess={available:boolean;enabled:boolean;prompt:boolean;files:{id:string;name:string}[];detail?:string};
 export type StewardCommand =
   | import('./project-timeline.js').TimelineCommand
   | { op: 'state' | 'hide' }
   | { op:'local-report';report:'handoff'|'scope' }
   | { op: 'project-context'; enabled: boolean }
+  | { op:'forget-topic-metadata-grant' }
   | { op:'artifact-access'; enabled:boolean }
   | { op:'artifact-recheck' }
   | { op:'artifact-reveal'; id:string }
@@ -207,6 +208,10 @@ export type DesktopBridge = {
   openLoopCount?:()=>Promise<number>;
   openLoops:(command:import('./open-loops.js').OpenLoopCommand)=>Promise<import('./open-loops.js').OpenLoopState>;
   dispatch:(command:import('./delegation.js').DispatchCommand)=>Promise<import('./delegation.js').DispatchState|import('./delegation.js').FolderChoice>;
+  broadcast:(command:import('./broadcast.js').BroadcastCommand)=>Promise<import('./broadcast.js').BroadcastView|null>;
+  grokSetup:(op:import('./grok-provision.js').GrokSetupOp)=>Promise<import('./grok-provision.js').GrokSetupView>;
+  stewardIntent:(text:string)=>Promise<import('./steward-intent.js').StewardIntent>;
+  desktopTask:(command:import('./desktop-task.js').DesktopTaskCommand)=>Promise<import('./desktop-task.js').DesktopTaskView>;
   settlements:(command:import('./settlements.js').SettlementCommand)=>Promise<import('./settlements.js').SettlementPageState>;
   getWorkspaceStatus: () => Promise<WorkspaceStatus>;
   refreshDirectory: () => Promise<WorkspaceStatus>;

@@ -113,7 +113,7 @@ function ownedBot(x:Record<string,unknown>){
     x.teamId==null&&!x.published&&Array.isArray(x.memberIds)&&!x.memberIds.length&&(x.people==null||Array.isArray(x.people)&&!x.people.length)&&
     !x.isRemovedFromSidebar&&id(x.id)&&(x.viewerSessionId==null||x.viewerSessionId===''||id(x.viewerSessionId));
 }
-function roster(s:SourceConfig){
+function roster(s:SourceConfig,uniqueAcrossAll=false){
   const d=new ScopedDisk(s.root,localIO);
   const folder=join(s.root,'sand-client-persistence');
   const mark=join(folder,grokCacheFileName(prefix+'client-meta.account-slot'));
@@ -124,16 +124,25 @@ function roster(s:SourceConfig){
   const file=join(folder,grokCacheFileName(key+'roster.last-roster'));
   const outer=record(JSON.parse(readStable(d,file,2*cap).bytes.toString('utf8'))),v=record(outer?.value);
   if(outer?.schemaVersion!==4||!Array.isArray(v?.rows)||v.rows.length>1000||!activeGrokProfile(s,profile))throw Error('roster');
-  const bots:Bot[]=[];
+  const bots:Bot[]=[],metaIds:string[]=[],ids=new Map<string,number>(),sessions=new Map<string,number>();let metaNames=0;
   for(const raw of v.rows) {
-    const row=record(raw);if(!row||!ownedBot(row))continue;
+    const row=record(raw);if(!row)continue;
+    if(typeof row.name==='string'&&row.name.normalize('NFKC').replace(/[\p{Cc}\p{Cf}]/gu,'').trim().toUpperCase()==='META')metaNames++;
+    if(uniqueAcrossAll){if(id(row.id))ids.set(row.id,(ids.get(row.id)??0)+1);if(id(row.viewerSessionId))sessions.set(row.viewerSessionId,(sessions.get(row.viewerSessionId)??0)+1);}
+    if(!ownedBot(row))continue;
+    if(row.name==='META')metaIds.push(String(row.id));
     const label=typeof row.name==='string'?row.name.replace(/[\p{Cc}\p{Cf}]/gu,'').trim().slice(0,72):'';
     bots.push({id:String(row.id),session:typeof row.viewerSessionId==='string'?row.viewerSessionId:'',label:label||String(row.id)});
   }
   const duplicates=new Set(bots.filter((b,i)=>bots.findIndex(x=>x.id===b.id)!==i).map(b=>b.id));
-  return {d,profile,bots:bots.filter(b=>!duplicates.has(b.id)).slice(0,botLimit),
+  const eligible=bots.filter(b=>!duplicates.has(b.id)&&(!uniqueAcrossAll||ids.get(b.id)===1&&!!b.session&&sessions.get(b.session)===1));
+  return {d,profile,metaIds,metaNames,bots:eligible.filter((b,i)=>i<botLimit||uniqueAcrossAll&&metaIds.length===1&&metaIds[0]===b.id),
     file:(b:string)=>join(folder,grokCacheFileName(key+'transcript.replicas.'+b))};
 }
+// Share only bounded, read-only native primitives. Broadcast verification has
+// separate per-broadcast consent; it never borrows the ratings grant.
+export {core as nativeGrokMainEntry,readStable as readGrokStable,scope as grokSourceScope};
+export const privateGrokBroadcastRoster=(s:SourceConfig)=>roster(s,true);
 function offThread(b:Uint8Array, session:string, since:number, now:number):Promise<Projection> {
   const w=new Worker(new URL(import.meta.url),{execArgv:[],resourceLimits:{maxOldGenerationSizeMb:64},workerData:{task:'grok-rating',b,session,since,now}});
   return new Promise((yes,no)=>{

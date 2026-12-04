@@ -13,6 +13,7 @@ import {lookupPrompt,type LookupPlan} from './steward-grounded.mjs';
 
 type Candidate = { key: string; title: string; ref: SessionRef; takeover: boolean };
 type LocalLink=Pick<Candidate,'title'|'ref'>;
+type TopicPermit=(generation:string,links:readonly LocalLink[])=>boolean;
 export type Brief = {
   lookup?:LookupPlan;
   media?:ChatMedia[];
@@ -96,7 +97,7 @@ function identityCommand(question: string) {
 
 export class StewardStore {
   readonly db: DatabaseSync;
-  constructor(path: string) {
+  constructor(path: string,private readonly topicPermit?:TopicPermit) {
     this.db=new DatabaseSync(path);
     this.db.exec(`PRAGMA busy_timeout=2000;
       CREATE TABLE IF NOT EXISTS steward_settings (key TEXT PRIMARY KEY,value INTEGER NOT NULL) STRICT;
@@ -113,6 +114,7 @@ export class StewardStore {
         role TEXT NOT NULL CHECK(role IN ('user','assistant')), text TEXT NOT NULL, target TEXT,
         scope INTEGER NOT NULL DEFAULT 0) STRICT;
       CREATE TABLE IF NOT EXISTS steward_chat_media (message_id INTEGER PRIMARY KEY, display TEXT NOT NULL) STRICT;
+      CREATE TABLE IF NOT EXISTS steward_topic_answer (message_id INTEGER PRIMARY KEY, generation TEXT NOT NULL) STRICT;
       CREATE TABLE IF NOT EXISTS steward_delivery (message_id INTEGER PRIMARY KEY, token TEXT UNIQUE,
         state TEXT NOT NULL CHECK(state IN ('waiting','answered','failed','interrupted'))) STRICT;`);
     // Old database contents stay intact; normal historical turns have scope 0.
@@ -146,7 +148,7 @@ export class StewardStore {
     }
     const approvedId=(v:unknown)=>typeof v==='string'&&/^[A-Za-z0-9][A-Za-z0-9._-]{0,95}$/.test(v)?v:null;
     this.db.prepare('INSERT INTO steward_message_origin(message_id,kind,requested,reported,requested_effort) VALUES(?,?,?,?,?)').run(id,origin.kind,
-      origin.kind==='codex'?approvedId(origin.requested):origin.modelPlanningFailed?'lookup-planning-failed':null,origin.kind==='codex'?approvedId(origin.reported):null,
+      origin.kind==='codex'?approvedId(origin.requested):origin.modelPlanningFailed?'lookup-planning-failed':origin.reviewTopicAccess?'topic-access-review':null,origin.kind==='codex'?approvedId(origin.reported):null,
       origin.kind==='codex'&&isStewardEffort(origin.requestedEffort)?origin.requestedEffort:null);
   }
   rename(value: unknown) {
@@ -176,6 +178,9 @@ export class StewardStore {
       .map(row => {
         const target=row.target?JSON.parse(String(row.target)) as LocalLink|LocalLink[]:undefined;
         const links=Array.isArray(target)?target:target?[target]:[];
+        if(links.length&&!this.topicAllowed(Number(row.id),links)){
+          return {id:Number(row.id),role:'assistant' as const,text:'这次会话检索的来源或记录已变化，原结果已隐藏。可以重新问我。',origin:{kind:'local' as const}};
+        }
         const suggestions=links.map(link=>({title:link.title,provider:link.ref.provider}));
         let attachments:ChatAttachmentPreview[]|undefined;
         if(media){const raw=media.get(Number(row.id))?.display;if(typeof raw==='string')try{attachments=JSON.parse(raw);}catch{}}
@@ -185,16 +190,24 @@ export class StewardStore {
           ...(suggestions.length?{suggestion:suggestions[0],...(suggestions.length>1?{suggestions}:{})}:{}),
           ...(API_PROVIDERS.some(p=>p===row.api_provider)?{origin:{kind:'api' as const,provider:row.api_provider as ApiProvider,requested:String(row.api_requested),
             ...(typeof row.api_reported==='string'?{reported:row.api_reported}:{}),...(isStewardEffort(row.api_effort)?{requestedEffort:row.api_effort}:{})}}:
-            row.kind==='local'?{origin:{kind:'local' as const,...(row.requested==='lookup-planning-failed'?{modelPlanningFailed:true as const}:{})}}:row.kind==='codex'?{origin:{kind:'codex' as const,
+            row.kind==='local'?{origin:{kind:'local' as const,...(row.requested==='lookup-planning-failed'?{modelPlanningFailed:true as const}:row.requested==='topic-access-review'?{reviewTopicAccess:true as const}:{})}}:row.kind==='codex'?{origin:{kind:'codex' as const,
             ...(typeof row.requested==='string'?{requested:row.requested}:{}),...(typeof row.reported==='string'?{reported:row.reported}:{}),
             ...(isStewardEffort(row.requested_effort)?{requestedEffort:row.requested_effort}:{})}}:{})};
       });
   }
-  localReply(question:string,reply:string,links:readonly LocalLink[]=[]){
+  private topicAllowed(id:number,links:readonly LocalLink[]){
+    const generation=this.db.prepare('SELECT generation FROM steward_topic_answer WHERE message_id=?').get(id)?.generation;
+    if(generation===undefined)return true;
+    try{return typeof generation==='string'&&this.topicPermit?.(generation,links)===true;}catch{return false;}
+  }
+  localReply(question:string,reply:string,links:readonly LocalLink[]=[],topicGrant?:string,reviewTopicAccess=false){
     this.db.exec('BEGIN IMMEDIATE');
     try{
       const put=this.db.prepare('INSERT INTO steward_message(role,text,scope,target) VALUES(?,?,-1,?)');
-      const user=Number(put.run('user',question,null).lastInsertRowid);this.tag(put.run('assistant',reply,links.length?JSON.stringify(links.slice(0,3)):null).lastInsertRowid,{kind:'local'});
+      const user=Number(put.run('user',question,null).lastInsertRowid);
+      const answer=put.run('assistant',reply,links.length?JSON.stringify(links.slice(0,3)):null).lastInsertRowid;
+      this.tag(answer,{kind:'local',...(reviewTopicAccess?{reviewTopicAccess:true}:{})});
+      if(links.length&&topicGrant!==undefined)this.db.prepare('INSERT INTO steward_topic_answer VALUES (?,?)').run(answer,topicGrant);
       this.db.exec('COMMIT');return user;
     }catch(e){this.db.exec('ROLLBACK');throw e;}
   }
@@ -225,6 +238,7 @@ export class StewardStore {
     const raw=this.db.prepare("SELECT target FROM steward_message WHERE id=? AND role='assistant'").get(id)?.target;
     if(typeof raw!=='string')return null;
     const target=JSON.parse(raw) as LocalLink|LocalLink[];
+    if(!this.topicAllowed(id,Array.isArray(target)?target:[target]))return null;
     return (Array.isArray(target)?target[index]:index===0?target:null)?.ref??null;
   }
   // This is called by the single authoritative desktop process on startup.
