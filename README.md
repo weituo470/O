@@ -16,6 +16,8 @@ The loop uses sample data from the browser demo. It doesn't open a real session.
 
 ## What you can do
 
+- **Find a chat without remembering the tool.** Ask the Steward about a topic. Results identify the original session, the matching evidence, and what O could not search. [0.2.39 baseline and known regression](STATUS.md)
+
 - **Address multiple agents through the Steward.** Preview a standing instruction, then confirm the recipients. Rule-file readbacks and actual chat replies are reported separately. [Coverage and limits (Chinese)](docs/STEWARD-BROADCAST.md)
 
 - **Ask who worked on a project, who owns it now, and what is verified.** Each finding has inspectable evidence. Correct the record or save the answer and its sources as one local PNG; unknowns stay unknown. [Project memory](docs/PROJECT-MEMORY.md)
